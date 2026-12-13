@@ -161,6 +161,8 @@ jq -e --arg ids "$desktop_apps" '
     and $apps.krokiet.preferred.path == "linux_krokiet_x86_64"
     and $apps.helium.preferred.type == "file"
     and $apps.mornye.preferred.type == "file"
+    and all("freefilesync","postman","zoom","ungoogled-chromium","datagrip","intellij-idea";
+      $apps[.].preferred.type == "file")
     and all(.apps[] | .preferred | select(.type == "flatpak");
       .scope == "system" and .remote == "flathub")
 ' apps.json >/dev/null || fail "optional desktop apps"

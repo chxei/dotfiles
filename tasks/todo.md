@@ -82,7 +82,7 @@ Add the ten other installed Flatpaks and the fifteen other applications from the
 ## Checkpoint after Tasks 3–4
 
 - [x] Run the standard checks. Review baseline membership and the optional desktop records against the spec.
-- [ ] Review any changed source with the user, including the higher-priority options considered for each last-resort choice.
+- [x] Review any changed source with the user, including the higher-priority options considered for each last-resort choice.
 
 ## Task 5. Record developer tools
 

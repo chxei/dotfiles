@@ -38,7 +38,8 @@ Use the 29 active entries in [`apps.sh`](../apps.sh) at Git revision `6b8191e` a
 | 15 remaining DNF entries | Keep the current choices while compatibility is unverified. Preserve RPM Fusion requirements and Charm for Glow. Use `qalculate` for the `qalc` command. |
 | Bottom | Use the official Cargo crate `bottom` for the `btm` executable. Keep the RPM name for detection only. |
 | Other installed Flatpaks | Include Authenticator, GPU Screen Recorder, Opera, Stremio Service, RapidRAW, Warehouse, Flatsweep, Gear Lever, LosslessCut and Tagger as opt-in entries. |
-| Other apps identified in the audit | Include opt-in entries for CPU-X, Hardware Probe, Beekeeper Studio, FreeFileSync, Postman, ProtonUp-Qt, Zoom, Ungoogled Chromium, Krokiet, Thorium, Z-Library, DataGrip and IntelliJ IDEA. Evaluate Helium and Mornye under the same source priority. |
+| Other apps identified in the audit | Offer CPU-X, Hardware Probe, Beekeeper Studio and ProtonUp-Qt as opt-ins. Keep Krokiet, Thorium, Z-Library, Helium and Mornye detection-only until a suitable source is verified. |
+| Pending compatibility checks | Keep FreeFileSync, Postman, Zoom, Ungoogled Chromium, DataGrip and IntelliJ IDEA detection-only. Their local executables identify the apps. Other formats may be recognized during an audit but cannot be selected for installation. |
 | Developer tools | Include opt-in entries for VS Code, Antigravity, ChatGPT, Codex CLI, Angular CLI, Cursor Agent, cod, zoxide, 7zz, ADB, pipx, Poetry, tidal-dl, GraalVM and JDK 11. Keep distinct JDKs separate. |
 
 Record a local file alone when no verified installation method is available. Listing a repository does not certify that it currently serves Fedora 45.

@@ -334,9 +334,9 @@
       "id": "freefilesync",
       "name": "FreeFileSync",
       "default": false,
-      "preferred": { "type": "flatpak", "appId": "org.freefilesync.FreeFileSync", "remote": "flathub", "scope": "system" },
+      "preferred": { "type": "file", "root": "opt", "path": "FreeFileSync/FreeFileSync" },
       "alternatives": [
-        { "type": "file", "root": "opt", "path": "FreeFileSync/FreeFileSync" }
+        { "type": "flatpak", "appId": "org.freefilesync.FreeFileSync", "remote": "flathub", "scope": "system" }
       ]
     },
     {
@@ -448,9 +448,9 @@
       "id": "postman",
       "name": "Postman",
       "default": false,
-      "preferred": { "type": "flatpak", "appId": "com.getpostman.Postman", "remote": "flathub", "scope": "system" },
+      "preferred": { "type": "file", "root": "data-bin", "path": "Postman/Postman" },
       "alternatives": [
-        { "type": "file", "root": "data-bin", "path": "Postman/Postman" }
+        { "type": "flatpak", "appId": "com.getpostman.Postman", "remote": "flathub", "scope": "system" }
       ]
     },
     {
@@ -505,9 +505,9 @@
       "id": "ungoogled-chromium",
       "name": "Ungoogled Chromium",
       "default": false,
-      "preferred": { "type": "flatpak", "appId": "io.github.ungoogled_software.ungoogled_chromium", "remote": "flathub", "scope": "system" },
+      "preferred": { "type": "file", "root": "data-bin", "path": "ungoogled-chromium/chrome" },
       "alternatives": [
-        { "type": "file", "root": "data-bin", "path": "ungoogled-chromium/chrome" }
+        { "type": "flatpak", "appId": "io.github.ungoogled_software.ungoogled_chromium", "remote": "flathub", "scope": "system" }
       ]
     },
     {
@@ -539,8 +539,9 @@
       "id": "zoom",
       "name": "Zoom",
       "default": false,
-      "preferred": { "type": "flatpak", "appId": "us.zoom.Zoom", "remote": "flathub", "scope": "system" },
+      "preferred": { "type": "file", "root": "opt", "path": "zoom/zoom" },
       "alternatives": [
+        { "type": "flatpak", "appId": "us.zoom.Zoom", "remote": "flathub", "scope": "system" },
         { "type": "dnf", "package": "zoom" }
       ]
     },
