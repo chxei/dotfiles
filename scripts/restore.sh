@@ -26,8 +26,6 @@ theme=$(dialog --radiolist 'Choose theme. Hit cencel to stick with fedoras defau
 'breeze-dark' 'kdes default dark theme(recommended)' 'on' \
 'breeze-light' 'kdes default light theme' 'off' \
 'breeze-twilight' 'light app theme, dark environtment' 'off' \
-'materia-light' 'minimalistic light theme' 'off' \
-'materia-dark' 'minimalistic dark theme' 'off' \
 --output-fd 1
 );
 
@@ -54,7 +52,7 @@ misc=$(dialog --checklist 'Choose cursor theme. Hit cencel to stick with fedoras
 clear;
 
 
-browser=$(dialog --radiolist 'What browser do you want to install?' 15 30 10 'opera' '' 'on' 'chrome' '' 'off' 'firefox' '' 'off' 'ungoogled-chromium' '' 'off' --output-fd 1);
+browser=$(dialog --radiolist 'What browser do you want to install?' 15 30 10 'opera' '' 'on' 'firefox' '' 'off' 'ungoogled-chromium' '' 'off' --output-fd 1);
 
 clear;
 
@@ -95,10 +93,6 @@ for key in $(jq '.[] | map(select(.state == "on")) | keys | .[]' $baseDir/appsLi
             sudo dnf copr enable $repo -y;
         fi
         sudo dnf install $package -y;
-    elif [[ $source == 'snap' ]]; then
-        sudo snap install $package;
-    elif [[ $source == 'snapClassic' ]]; then
-        sudo snap install $package --classic;
     elif [[ $source == 'flatpak' ]]; then
         sudo flatpak install --app --noninteractive $package -y;
     elif [[ $source == 'script' ]]; then

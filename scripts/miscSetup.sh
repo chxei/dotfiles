@@ -20,11 +20,6 @@ if [[ $misc == *'bibata-oil'* ]]; then
     # kwriteconfig5 --file ~/.config/kcminputrc --group Mouse --key cursorTheme "Bibata-Modern-Classic";
 fi
 
-
-
-#theme dependencies
-sudo dnf install materia-kde kvantum -y;
-
 #tela icon theme
 install-tella(){
     cd ~/temp;
@@ -42,8 +37,6 @@ case $browser in
         flatpak install --system flathub com.opera.Opera;;
     ungoogled-chromium)
         sudo dnf install chromium-browser-privacy;;
-    chrome)
-        sudo dnf install google-chrome-stable -y;;
     firefox)
         sudo dnf install firefox;;
 esac;
@@ -74,8 +67,4 @@ elif [[ $theme == *'breezelight'* ]]; then
     lookandfeeltool -a 'org.kde.breeze.desktop'
 elif [[ $theme == *'breezetwilight'* ]]; then
     lookandfeeltool -a 'org.kde.breezetwilight.desktop'
-elif [[ $theme == *'materialight'* ]]; then
-    lookandfeeltool -a 'com.github.varlesh.materia-light'
-elif [[ $theme == *'materiadark'* ]]; then
-    lookandfeeltool -a 'com.github.varlesh.materia-dark'
 fi

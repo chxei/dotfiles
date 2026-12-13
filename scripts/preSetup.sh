@@ -51,14 +51,13 @@ sudo systemctl disable abrtd.service abrt-journal-core.service abrt-oops.service
 # enable rpmfusion
 sudo dnf install https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-$(rpm -E %fedora).noarch.rpm -y;
 sudo dnf install rpmfusion-free-release-tainted rpmfusion-nonfree-release-tainted fedora-workstation-repositories -y;
-sudo dnf config-manager enable google-chrome;
 sudo dnf upgrade -y --refresh;
 
 #some usefull apps
 sudo dnf install \
-plasma-browser-integration fwupd htop git neofetch fzf filelight qbittorrent seahorse eza \
+plasma-browser-integration fwupd htop git neofetch fzf filelight qbittorrent eza \
 jetbrains-mono-fonts-all fira-code-fonts simplescreenrecorder \
-dnf-plugins-core dnf-plugin-system-upgrade screen \
+dnf-plugins-core dnf-plugin-system-upgrade \
 lm_sensors kate ffmpeg vlc kernel-tools bat fd-find adb inxi \
 llvm-static.x86_64 llvm-libs llvm-libs lld llvm clang-devel clang gcc glibc-devel zlib-devel libstdc++-static go cargo \
 python3-pip python3 python3-devel python3-dnf-plugin-post-transaction-actions -y;

@@ -4,7 +4,7 @@ baseDir="$( cd "$( dirname "${BASH_SOURCE[0]}" )" &> /dev/null && pwd )"
 sudo dnf install dialog jq git -y;
 
 configFiles=('.config/zsh' '.config/autostart' '.config/conky' '.config/dolphinrc' '.config/katerc' '.config/kcminputrc' '.config/kded5rc' '.config/kdeglobals' \
-            '.config/kglobalshortcutsrc' '.config/khotkeysrc' '.config/klipperrc' '.config/konsolerc' '.config/kscreenlockerrc' \
+            '.config/kglobalshortcutsrc' '.config/klipperrc' '.config/konsolerc' '.config/kscreenlockerrc' \
             '.config/kservicemenurc' '.config/ksplashrc' '.config/kwinrc' '.config/kxkbrc' '.config/mimeapps.list' '.config/plasma-org.kde.plasma.desktop-appletsrc' \
             '.config/plasmarc' '.config/plasmashellrc' '.config/powermanagementprofilesrc' '.kde/share/config/kdeglobals' \
             '.config/xsettingsd' '.config/conky' \
