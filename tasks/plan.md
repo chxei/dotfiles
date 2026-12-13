@@ -1,10 +1,10 @@
 # Fedora app catalog V1 implementation plan
 
-Draft for review against the [app-catalog spec](../spec/SPEC-app-catalog.md) and [capability map](../spec/capability-map.md). The [task checklist](todo.md) tracks progress.
+Based on the [app-catalog spec](../spec/SPEC-app-catalog.md) and [capability map](../spec/capability-map.md). The [task checklist](todo.md) tracks progress.
 
 ## Outcome
 
-On a fresh Fedora 45 KDE workstation, a user can validate the catalog and list the proposed defaults offline, before installing anything. Each logical app has one stable ID and one preferred source. The same data will later feed the audit, installer and restore menu.
+On a fresh Fedora 45 KDE workstation, a user can validate the catalog and list the defaults offline, before installing anything. Each logical app has one stable ID and one preferred source. The same data will later feed the audit, installer and restore menu.
 
 This plan covers `app-catalog` only. Leave [`apps.sh`](../apps.sh), [`setup.sh`](../setup.sh), [`scripts/restore.sh`](../scripts/restore.sh) and the installed system unchanged. The restore menu currently rewrites `appsList.json`. Keep that legacy path separate from the new catalog.
 
@@ -28,12 +28,12 @@ Tasks 3, 4 and 5 depend on the contract from Tasks 1–2. Their source research 
 
 ## Inventory decisions for review
 
-The baseline at `6b8191e` has 18 DNF and 11 Flatpak entries. Moving Foliate and Joplin to system Flathub gives a provisional 16 DNF and 13 Flathub selections. The spec lists 40 further identities, including detection-only entries. Verify membership by ID even if the source counts change.
+The baseline at `6b8191e` has 18 DNF and 11 Flatpak entries. Moving Foliate and Joplin to system Flathub and Bottom to Cargo gives 15 DNF, 13 Flathub and one Cargo selection. The spec lists 40 further identities, including detection-only entries. Verify membership by ID even if the source counts change.
 
 | Decision or risk | Treatment |
 |---|---|
-| Nine baseline apps were absent from the audit | Retain Metadata Cleaner, AnyDesk, Czkawka, ShellCheck, Bottom, zpaq, qalc, micro and GOverlay as proposed defaults pending review. Making them opt-in changes their flags, not their identities. |
-| Bottom previously used `atim/bottom` | Check for a suitable higher-priority source first. If none qualifies, resolve COPR approval before finalizing Bottom. Never infer permission from `apps.sh` or a default flag. |
+| Nine baseline apps were absent from the audit | Retain Metadata Cleaner, AnyDesk, Czkawka, ShellCheck, Bottom, zpaq, qalc, micro and GOverlay as defaults following user review. |
+| Bottom previously used `atim/bottom` | Use the [upstream `bottom` crate](https://github.com/ClementTsang/bottom/blob/main/Cargo.toml) for `btm`. No COPR approval is needed. |
 | A listing may hide a compatibility problem | Preserve the KeePassXC RPM while the [autostart entry](../configs/.config/autostart/org.keepassxc.KeePassXC.desktop) needs `/usr/bin/keepassxc`. Keep Helium and Mornye detection-only until a source is verified. |
 | Similar apps or copies could be conflated | Match exact source identities across preferred and alternative records. Count Joplin once, distinguish Krokiet from Czkawka, and keep the two JDKs separate. |
 
@@ -48,4 +48,4 @@ bash tests/app-catalog.sh
 jq -r '.apps[] | select(.default) | [.id, .preferred.type] | @tsv' apps.json
 ```
 
-Review the [checklist](todo.md) before implementation. When complete, the next module in the approved sequence is `app-audit`. Package installation, migration, cleanup and menu changes remain outside this plan.
+When complete, the next module in the approved sequence is `app-audit`. Package installation, migration, cleanup and menu changes remain outside this plan.

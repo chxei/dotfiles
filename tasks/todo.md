@@ -1,6 +1,6 @@
 # App catalog V1 checklist
 
-Draft for review. Follow the [implementation plan](plan.md) and [catalog spec](../spec/SPEC-app-catalog.md). Run the [standard checks](plan.md#verification-during-implementation) after each task. Use temporary fixtures as an ordinary user and leave the legacy scripts untouched.
+Follow the [implementation plan](plan.md) and [catalog spec](../spec/SPEC-app-catalog.md). Run the [standard checks](plan.md#verification-during-implementation) after each task. Use temporary fixtures as an ordinary user and leave the legacy scripts untouched.
 
 ## Task 1. List Foliate and Joplin
 
@@ -41,20 +41,20 @@ Use test fixtures to exercise download and repository rules without trusting an 
 ## Checkpoint after Tasks 1–2
 
 - [ ] Run the standard checks and review the two sample records and error messages.
-- [ ] Review the nine proposed defaults and Bottom’s source with the user before finalizing the baseline. Any COPR decision must identify the app and project.
+- [x] The user kept all 29 defaults and selected Cargo for Bottom.
 
 ## Task 3. Preserve the baseline apps
 
 Map the active entries from `apps.sh` at revision `6b8191e` to stable catalog IDs. Store the expected identities in the tests independently of the data being checked.
 
-- **Dependencies** — Tasks 1–2 and the baseline review. **Scope** — S, two files.
-- **Files** — `apps.json`, `tests/app-catalog.sh`.
+- **Dependencies** — Tasks 1–2 and the baseline review. **Scope** — M, three files.
+- **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
 
 **Acceptance**
 
 - [ ] All 29 baseline identities are represented once. Default flags match the review outcome. Exclude commented and previously removed apps.
 - [ ] Preserve the 11 original Flatpak IDs on system Flathub plus Foliate and Joplin. Use `qalculate` for `qalc` and retain the Fedora KeePassXC source while the saved launcher requires it.
-- [ ] Preserve the applicable RPM Fusion and Charm requirements. Document the reviewed source for Bottom. Use `atim/bottom` only if tiers 1–5 are unsuitable and the specific COPR is approved.
+- [ ] Preserve the applicable RPM Fusion and Charm requirements. Validate Cargo identifiers in `scripts/validate-apps.jq` and select the `bottom` crate for Bottom without a COPR.
 
 **Verification**
 
@@ -63,7 +63,7 @@ Map the active entries from `apps.sh` at revision `6b8191e` to stable catalog ID
 
 ## Task 4. Catalog optional desktop apps
 
-Add the ten other installed Flatpaks and the fifteen other applications from the [proposed inventory](../spec/SPEC-app-catalog.md#proposed-inventory).
+Add the ten other installed Flatpaks and the fifteen other applications from the [proposed inventory](../spec/SPEC-app-catalog.md#inventory).
 
 - **Dependencies** — Tasks 1–2. **Scope** — S, two files.
 - **Files** — `apps.json`, `tests/app-catalog.sh`.

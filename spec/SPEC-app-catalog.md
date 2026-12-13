@@ -1,6 +1,6 @@
 # Fedora application catalog — V1
 
-Revised draft for review · [`app-catalog` in the approved capability map](capability-map.md)
+V1 implementation contract · [`app-catalog` in the approved capability map](capability-map.md)
 
 ## Objective
 
@@ -17,7 +17,7 @@ For every app, choose the first source that supports the features required on th
 | 1 | System Flathub | First choice whenever the Flatpak fully supports the required workflow. |
 | 2 | Fedora repositories via DNF | Use when Flathub lacks the app or cannot provide a required feature. |
 | 3 | RPM Fusion or a signed official vendor repository via DNF | Use an approved repository when neither of the first two sources is suitable. |
-| 4 | Upstream-supported package manager | Use the project's official package through `pipx`, `npm` or `go install` when suitable repository packages are unavailable. |
+| 4 | Upstream-supported package manager | Use the project's official package through `pipx`, `npm`, `go install` or Cargo when suitable repository packages are unavailable. |
 | 5 | Verified upstream download | Pin the version and verify the SHA-256 digest of the vendor RPM, archive or non-AppImage binary. |
 | 6 | Upstream AppImage or COPR repository | Last resort only when none of tiers 1–5 meets the app's requirements. Choose between the two per app. |
 
@@ -27,15 +27,16 @@ For every app, choose the first source that supports the features required on th
 
 Apply this order when choosing the catalog's `preferred` source. A failed install or temporary outage does not qualify an app for tier 6. Report the failure and keep the recorded choice. Never switch sources, enable another repository or migrate an existing installation automatically.
 
-## Proposed inventory
+## Inventory
 
-Use the 29 active entries in [`apps.sh`](../apps.sh) at Git revision `6b8191e` as the default selection. Preserve the nine entries missing from the audited machine until reviewed. Exclude commented entries and previously removed apps.
+Use the 29 active entries in [`apps.sh`](../apps.sh) at Git revision `6b8191e` as the default selection. Keep all nine entries missing from the audited machine selected. Exclude commented entries and previously removed apps.
 
-| Group | Proposed V1 treatment |
+| Group | V1 treatment |
 |---|---|
 | 11 existing Flatpaks | Keep the exact IDs and specify system Flathub. |
 | Foliate and Joplin | Install only from system Flathub using `com.github.johnfactotum.Foliate` and `net.cozic.joplin_desktop`, respectively. Keep RPM names for detection only. Omit the `taw/joplin` COPR. |
-| 16 remaining DNF entries | Keep the current choices while compatibility is unverified. Preserve RPM Fusion requirements and Charm for Glow. Consider `atim/bottom` for Bottom only after ruling out tiers 1–5 and confirming project approval. Use `qalculate` for the `qalc` command. |
+| 15 remaining DNF entries | Keep the current choices while compatibility is unverified. Preserve RPM Fusion requirements and Charm for Glow. Use `qalculate` for the `qalc` command. |
+| Bottom | Use the official Cargo crate `bottom` for the `btm` executable. Keep the RPM name for detection only. |
 | Other installed Flatpaks | Include Authenticator, GPU Screen Recorder, Opera, Stremio Service, RapidRAW, Warehouse, Flatsweep, Gear Lever, LosslessCut and Tagger as opt-in entries. |
 | Other apps identified in the audit | Include opt-in entries for CPU-X, Hardware Probe, Beekeeper Studio, FreeFileSync, Postman, ProtonUp-Qt, Zoom, Ungoogled Chromium, Krokiet, Thorium, Z-Library, DataGrip and IntelliJ IDEA. Evaluate Helium and Mornye under the same source priority. |
 | Developer tools | Include opt-in entries for VS Code, Antigravity, ChatGPT, Codex CLI, Angular CLI, Cursor Agent, cod, zoxide, 7zz, ADB, pipx, Poetry, tidal-dl, GraalVM and JDK 11. Keep distinct JDKs separate. |
@@ -86,9 +87,9 @@ Consumers select by ID, never by array position. The installer can use only an i
 
 | Source type | Required data and meaning |
 |---|---|
-| `dnf` | One RPM package name. An optional `repo` identifies a required repository. A COPR project such as `atim/bottom` always counts as tier 6. |
+| `dnf` | One RPM package name. An optional `repo` identifies a required repository. A COPR project always counts as tier 6. |
 | `flatpak` | Exact `appId`, `remote` and `scope` (`system` or `user`). |
-| `npm`, `pipx`, `go` | One package or module identifier for that manager. |
+| `npm`, `pipx`, `go`, `cargo` | One `package` identifier for that manager. |
 | `file` | A known `root` and a relative `path` to an executable. Detection only, even when preferred. |
 | `download` | A pinned `version`, HTTPS `url`, `sha256` digest and `format` (`archive`, `binary`, `rpm` or `appimage`). Identify the resulting executable by root and path, or the RPM by package name. The `appimage` format always counts as tier 6. |
 
@@ -119,7 +120,7 @@ bash tests/app-catalog.sh
 
 Use Bash and jq with temporary fixtures. Cover every source type and each failure below. Tests must run as an ordinary user with no changes to the checkout or host packages.
 
-1. A valid catalog returns exit status zero. Check the proposed 29 default identities against the baseline. The initial split is 16 DNF and 13 system Flathub selections. A verified source change can alter that split without changing which apps are selected.
+1. A valid catalog returns exit status zero. Check the 29 default identities against the baseline. The initial split is 15 DNF, 13 system Flathub and one Cargo selection. A verified source change can alter that split without changing which apps are selected.
 2. Reordering entries preserves every ID and preferred source. Joplin appears once with both alternatives. Krokiet cannot satisfy a Czkawka selection.
 3. Empty input, multiple JSON documents, duplicate app IDs, repeated source identities, unknown fields or types, missing required values and non-boolean defaults fail validation. Report a useful location and reason on standard error.
 4. Reject executable script fields, package options masquerading as names, absolute or parent-traversing relative paths, non-HTTPS downloads and missing or malformed SHA-256 digests. Treat all values as data.
@@ -140,6 +141,6 @@ Use Bash and jq with temporary fixtures. Cover every source type and each failur
 - Defer Docker source consolidation, Python and Java repairs, and removal of duplicate apps. Each changes existing installations and needs a separate migration decision.
 - Leave system bootstrap packages, drivers, services, themes and personal data outside the app selection list. Their setup has separate owners.
 
-## Open questions
+## Baseline decisions
 
-Keep all nine absent apps selected by default, or make any of Metadata Cleaner, AnyDesk, Czkawka, ShellCheck, Bottom, zpaq, qalc, micro and GOverlay opt-in?
+Metadata Cleaner, AnyDesk, Czkawka, ShellCheck, Bottom, zpaq, qalc, micro and GOverlay remain selected. No default app needs a COPR.
