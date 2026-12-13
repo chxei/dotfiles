@@ -116,17 +116,13 @@ update-all(){
     sudo flatpak update -y;
     sudo dnf upgrade --refresh -y;
     sudo fwupdmgr update;
-    if [[ ! -d $ZSH_PLUGINS ]]; then
-        print -u2 -- "Missing Zsh plugin directory: $ZSH_PLUGINS"
-        return 1
-    fi
-    local plugin
-    for plugin in "$ZSH_PLUGINS"/*(N/); do
-        [[ -e "$plugin/.git" ]] || continue
-        git -C "$plugin" fetch || return 1
-        git -C "$plugin" reset --hard '@{upstream}' || return 1
-        git -C "$plugin" clean -fd || return 1
-    done
+    [[ -d $ZSH_PLUGINS ]] || return 1;
+    local plugins=("$ZSH_PLUGINS"/*(N/))
+    (( $#plugins )) || return 1;
+    cd -- "$ZSH_PLUGINS" || return 1;
+    ls -d */ | xargs -I{} git -C {} reset --hard;
+    ls -d */ | xargs -I{} git -C {} pull;
+    cd ~;
     grub-update;
 }
 clean-all(){
