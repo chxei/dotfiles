@@ -26,7 +26,6 @@ export gamesDir="/media/data/games"
 export WINEDEBUG="-all"
 export UPDATEPREFIX="yes"
 export WINEPREFIX="$libsDir/prefix";
-export WINETRICKS="$libsDir/winetricks";
 export PREFIX="$WINEPREFIX";
 
 export EDITOR=code
