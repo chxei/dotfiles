@@ -19,14 +19,29 @@ def file_key:
       "expected a safe relative path")
   | ["file", .root, .path];
 
-# Identify what would be installed, regardless of which repository supplies it.
+def rpm_key:
+  check(.package | matches("[A-Za-z0-9][A-Za-z0-9_.+-]*"); "invalid RPM package")
+  | ["dnf", .package];
+
+def download_key:
+  ["type","version","url","sha256","format"] as $required
+  | check(.format | IN("binary","archive","rpm","appimage"); "invalid download format")
+  | fields($required + (if .format == "rpm" then ["package"] else ["root","path"] end); [])
+  | check(.version | matches("v?[0-9][A-Za-z0-9.+_~-]*"); "expected a pinned version")
+  | check(.url | matches("https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?/[^[:space:][:cntrl:]]+"); "invalid HTTPS url")
+  | check(.sha256 | matches("[A-Fa-f0-9]{64}"); "invalid sha256")
+  | check(.format == "appimage" or
+      ([.url, .path // ""] | all(.[]; test("\\.appimage(?:[?#]|$)"; "i") | not));
+      "AppImage requires format appimage")
+  | if .format == "rpm" then rpm_key else file_key end;
+
+# Compare installation targets even when sources use different delivery methods.
 def source_key:
   check(type == "object" and has("type"); "missing source type")
   | if .type == "dnf" then
       fields(["type","package"]; ["repo"])
-      | check(.package | matches("[A-Za-z0-9][A-Za-z0-9_.+-]*"); "invalid RPM package")
       | check((has("repo") | not) or (.repo | matches("[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?")); "invalid repo")
-      | ["dnf", .package]
+      | rpm_key
     elif .type == "flatpak" then
       fields(["type","appId","remote","scope"]; [])
       | check(.appId | matches("[a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)+\\.[a-zA-Z_][a-zA-Z0-9_-]*"); "invalid appId")
@@ -35,6 +50,7 @@ def source_key:
       | ["flatpak", .scope, .appId]
     elif .type == "file" then
       fields(["type","root","path"]; []) | file_key
+    elif .type == "download" then download_key
     else error("unknown source type \(.type)") end;
 
 def validate_app:

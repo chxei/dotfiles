@@ -29,18 +29,18 @@ Use test fixtures to exercise download and repository rules without trusting an 
 
 **Acceptance**
 
-- [ ] Accept a pinned HTTPS download with a 64-digit hexadecimal SHA-256 digest and a supported format. Require an RPM package name or a relative executable path under `home`, `data-bin` or `opt`, as applicable.
-- [ ] Explicit AppImage URLs or target paths require `format` set to `appimage`, regardless of extension case. A COPR reference uses the DNF repository field. Both are tier 6 candidates, with no automatic selection or repository changes.
-- [ ] Reject unpinned or non-HTTPS downloads, invalid digests, absolute or parent-traversing paths, unknown roots and file-only defaults. Apply the same path rules to file alternatives.
+- [x] Accept a pinned HTTPS download with a 64-digit hexadecimal SHA-256 digest and a supported format. Require an RPM package name or a relative executable path under `home`, `data-bin` or `opt`, as applicable.
+- [x] Explicit AppImage URLs or target paths require `format` set to `appimage`, regardless of extension case. A COPR reference uses the DNF repository field. Both are tier 6 candidates, with no automatic selection or repository changes.
+- [x] Reject unpinned or non-HTTPS downloads, invalid digests, absolute or parent-traversing paths, unknown roots and file-only defaults. Apply the same path rules to file alternatives.
 
 **Verification**
 
-- [ ] Run `bash tests/app-catalog.sh` with archive, binary, RPM, AppImage and COPR fixtures. Check negative cases including a mixed-case AppImage disguised as a binary.
-- [ ] Check that invalid fixtures fail for the intended field and valid fixtures require no network or package commands.
+- [x] Run `bash tests/app-catalog.sh` with archive, binary, RPM, AppImage and COPR fixtures. Check negative cases including a mixed-case AppImage disguised as a binary.
+- [x] Check that invalid fixtures fail for the intended field and valid fixtures require no network or package commands.
 
 ## Checkpoint after Tasks 1–2
 
-- [ ] Run the standard checks and review the two sample records and error messages.
+- [x] Run the standard checks and review the two sample records and error messages.
 - [x] The user kept all 29 defaults and selected Cargo for Bottom.
 
 ## Task 3. Preserve the baseline apps

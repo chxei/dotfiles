@@ -17,7 +17,7 @@ sample='{"apps":[{"id":"demo","name":"Demo","default":true,
 
 reject() {
     local expected=$1 mutation=$2 input message
-    input=$(jq -c "$mutation" <<<"$sample")
+    input=$(jq -c "$mutation" <<<"${3:-$sample}")
     if message=$(validate 2>&1 <<<"$input"); then
         fail "accepted $mutation"
     fi
@@ -62,5 +62,31 @@ reject 'duplicate source' '.apps += [(.apps[0] | .id = "other")]'
 reject 'duplicate source' '.apps[0].alternatives = [.apps[0].preferred]'
 reject 'path' '.apps[0].alternatives = [{type:"file", root:"home", path:"../demo"}]'
 reject 'default' '.apps[0].preferred = {type:"file", root:"opt", path:"demo"}'
+
+download=$(jq -c '.apps[0].preferred = {
+  type:"download", version:"1.0", url:"https://example.org/v1.0/demo",
+  sha256:("a" * 64), format:"binary", root:"home", path:".local/bin/demo"
+}' <<<"$sample")
+validate <<<"$download"
+jq '.apps[0].preferred.format = "archive"' <<<"$download" | validate
+jq '.apps[0].preferred |= (del(.root,.path) + {format:"rpm", package:"demo"})' <<<"$download" | validate
+jq '.apps[0].preferred |= (.format = "appimage" | .url += ".AppImage" | .path += ".appimage")' \
+    <<<"$download" | validate
+jq '.apps[0].preferred.repo = "owner/project"' <<<"$sample" | validate
+
+reject 'version' '.apps[0].preferred.version = "latest"' "$download"
+reject 'url' '.apps[0].preferred.url = "http://example.org/demo"' "$download"
+reject 'url' '.apps[0].preferred.url = "https://user:password@example.org/demo"' "$download"
+reject 'sha256' 'del(.apps[0].preferred.sha256)' "$download"
+reject 'sha256' '.apps[0].preferred.sha256 = ("x" * 64)' "$download"
+reject 'sha256' '.apps[0].preferred.sha256 = ("a" * 63)' "$download"
+reject 'format' '.apps[0].preferred.format = "script"' "$download"
+reject 'appimage' '.apps[0].preferred.url += ".ApPiMaGe?download=1"' "$download"
+reject 'appimage' '.apps[0].preferred.path += ".APPIMAGE"' "$download"
+reject 'root' '.apps[0].preferred.root = "tmp"' "$download"
+reject 'path' '.apps[0].preferred.path = "/tmp/demo"' "$download"
+reject 'path' '.apps[0].preferred.path = "bin/../demo"' "$download"
+reject 'package' '.apps[0].preferred.format = "rpm"' "$download"
+reject 'repo' '.apps[0].preferred.repo = "owner/../../other"'
 
 echo 'Catalog checks passed'
