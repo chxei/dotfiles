@@ -1,12 +1,90 @@
 {
   "apps": [
     {
+      "id": "anydesk",
+      "name": "AnyDesk",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.anydesk.Anydesk", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "bottom",
+      "name": "Bottom",
+      "default": true,
+      "preferred": { "type": "cargo", "package": "bottom" },
+      "alternatives": [
+        { "type": "dnf", "package": "bottom" }
+      ]
+    },
+    {
+      "id": "cameractrls",
+      "name": "Camera Controls",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "hu.irl.cameractrls", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "conky",
+      "name": "Conky",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "conky" },
+      "alternatives": []
+    },
+    {
+      "id": "curtail",
+      "name": "Curtail",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.github.huluti.Curtail", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "czkawka",
+      "name": "Czkawka",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.github.qarmin.czkawka", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "discord",
+      "name": "Discord",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "discord", "repo": "rpmfusion-nonfree" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "com.discordapp.Discord", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "flatseal",
+      "name": "Flatseal",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.github.tchx84.Flatseal", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "dnf", "package": "flatseal" }
+      ]
+    },
+    {
       "id": "foliate",
       "name": "Foliate",
       "default": true,
       "preferred": { "type": "flatpak", "appId": "com.github.johnfactotum.Foliate", "remote": "flathub", "scope": "system" },
       "alternatives": [
         { "type": "dnf", "package": "foliate" }
+      ]
+    },
+    {
+      "id": "glow",
+      "name": "Glow",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "glow", "repo": "charm" },
+      "alternatives": []
+    },
+    {
+      "id": "goverlay",
+      "name": "GOverlay",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "goverlay" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "io.github.benjamimgois.goverlay", "remote": "flathub", "scope": "system" }
       ]
     },
     {
@@ -18,6 +96,135 @@
         { "type": "dnf", "package": "joplin" },
         { "type": "file", "root": "data-bin", "path": "appimages/joplin.appimage" }
       ]
+    },
+    {
+      "id": "keepassxc",
+      "name": "KeePassXC",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "keepassxc" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "org.keepassxc.KeePassXC", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "mangohud",
+      "name": "MangoHud",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "mangohud" },
+      "alternatives": []
+    },
+    {
+      "id": "metadata-cleaner",
+      "name": "Metadata Cleaner",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "io.gitlab.metadatacleaner.metadatacleaner", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "dnf", "package": "metadata-cleaner" }
+      ]
+    },
+    {
+      "id": "micro",
+      "name": "Micro",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "micro" },
+      "alternatives": []
+    },
+    {
+      "id": "microcode-ctl",
+      "name": "CPU microcode",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "microcode_ctl" },
+      "alternatives": []
+    },
+    {
+      "id": "onlyoffice",
+      "name": "ONLYOFFICE Desktop Editors",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "org.onlyoffice.desktopeditors", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "pinta",
+      "name": "Pinta",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.github.PintaProject.Pinta", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "pipewire-codec-aptx",
+      "name": "PipeWire aptX codec",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "pipewire-codec-aptx", "repo": "rpmfusion-free" },
+      "alternatives": []
+    },
+    {
+      "id": "qalc",
+      "name": "Qalculate! CLI",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "qalculate" },
+      "alternatives": []
+    },
+    {
+      "id": "shellcheck",
+      "name": "ShellCheck",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "ShellCheck" },
+      "alternatives": []
+    },
+    {
+      "id": "steam",
+      "name": "Steam",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "steam", "repo": "rpmfusion-nonfree" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "com.valvesoftware.Steam", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "strawberry",
+      "name": "Strawberry Music Player",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "strawberry" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "org.strawberrymusicplayer.strawberry", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "stremio",
+      "name": "Stremio",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.stremio.Stremio", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "telegram",
+      "name": "Telegram Desktop",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "org.telegram.desktop", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "dnf", "package": "telegram-desktop", "repo": "rpmfusion-free" }
+      ]
+    },
+    {
+      "id": "tidal-hifi",
+      "name": "TIDAL Hi-Fi",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.mastermindzh.tidal-hifi", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "virtualbox",
+      "name": "VirtualBox",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "VirtualBox", "repo": "rpmfusion-free" },
+      "alternatives": []
+    },
+    {
+      "id": "zpaq",
+      "name": "ZPAQ",
+      "default": true,
+      "preferred": { "type": "dnf", "package": "zpaq" },
+      "alternatives": []
     }
   ]
 }

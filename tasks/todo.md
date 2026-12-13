@@ -52,14 +52,14 @@ Map the active entries from `apps.sh` at revision `6b8191e` to stable catalog ID
 
 **Acceptance**
 
-- [ ] All 29 baseline identities are represented once. Default flags match the review outcome. Exclude commented and previously removed apps.
-- [ ] Preserve the 11 original Flatpak IDs on system Flathub plus Foliate and Joplin. Use `qalculate` for `qalc` and retain the Fedora KeePassXC source while the saved launcher requires it.
-- [ ] Preserve the applicable RPM Fusion and Charm requirements. Validate Cargo identifiers in `scripts/validate-apps.jq` and select the `bottom` crate for Bottom without a COPR.
+- [x] All 29 baseline identities are represented once. Default flags match the review outcome. Exclude commented and previously removed apps.
+- [x] Preserve the 11 original Flatpak IDs on system Flathub plus Foliate and Joplin. Use `qalculate` for `qalc` and retain the Fedora KeePassXC source while the saved launcher requires it.
+- [x] Preserve the applicable RPM Fusion and Charm requirements. Validate Cargo identifiers in `scripts/validate-apps.jq` and select the `bottom` crate for Bottom without a COPR.
 
 **Verification**
 
-- [ ] Compare the default listing with `git show 6b8191e:apps.sh` and the reviewed changes. Account for each difference by ID without executing the script.
-- [ ] Run `bash tests/app-catalog.sh`. A fixture that swaps one default for another while preserving the count must fail the inventory check.
+- [x] Compare the default listing with `git show 6b8191e:apps.sh` and the reviewed changes. Account for each difference by ID without executing the script.
+- [x] Run `bash tests/app-catalog.sh`. A fixture that swaps one default for another while preserving the count must fail the inventory check.
 
 ## Task 4. Catalog optional desktop apps
 

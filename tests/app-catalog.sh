@@ -89,4 +89,59 @@ reject 'path' '.apps[0].preferred.path = "bin/../demo"' "$download"
 reject 'package' '.apps[0].preferred.format = "rpm"' "$download"
 reject 'repo' '.apps[0].preferred.repo = "owner/../../other"'
 
+# Compare complete identities rather than relying on a package count.
+check_defaults() {
+    local actual
+    actual=$(jq -r '.apps | sort_by(.id)[] | select(.default)
+      | [.id, .preferred.type, (.preferred.package // .preferred.appId)] | join(" ")' "$1") || return 1
+    diff -u - <(printf '%s\n' "$actual") <<'EXPECTED'
+anydesk flatpak com.anydesk.Anydesk
+bottom cargo bottom
+cameractrls flatpak hu.irl.cameractrls
+conky dnf conky
+curtail flatpak com.github.huluti.Curtail
+czkawka flatpak com.github.qarmin.czkawka
+discord dnf discord
+flatseal flatpak com.github.tchx84.Flatseal
+foliate flatpak com.github.johnfactotum.Foliate
+glow dnf glow
+goverlay dnf goverlay
+joplin flatpak net.cozic.joplin_desktop
+keepassxc dnf keepassxc
+mangohud dnf mangohud
+metadata-cleaner flatpak io.gitlab.metadatacleaner.metadatacleaner
+micro dnf micro
+microcode-ctl dnf microcode_ctl
+onlyoffice flatpak org.onlyoffice.desktopeditors
+pinta flatpak com.github.PintaProject.Pinta
+pipewire-codec-aptx dnf pipewire-codec-aptx
+qalc dnf qalculate
+shellcheck dnf ShellCheck
+steam dnf steam
+strawberry dnf strawberry
+stremio flatpak com.stremio.Stremio
+telegram flatpak org.telegram.desktop
+tidal-hifi flatpak com.mastermindzh.tidal-hifi
+virtualbox dnf VirtualBox
+zpaq dnf zpaq
+EXPECTED
+}
+
+check_defaults apps.json || fail "unexpected default inventory"
+if check_defaults <(jq '.apps[0].default = false | .apps += $sample.apps' --argjson sample "$sample" apps.json) >/dev/null; then
+    fail "default substitution went undetected"
+fi
+jq -e '
+  INDEX(.apps[]; .id) as $apps
+  | $apps.glow.preferred.repo == "charm"
+    and $apps.steam.preferred.repo == "rpmfusion-nonfree"
+    and $apps.discord.preferred.repo == "rpmfusion-nonfree"
+    and $apps.virtualbox.preferred.repo == "rpmfusion-free"
+    and $apps["pipewire-codec-aptx"].preferred.repo == "rpmfusion-free"
+    and all(.apps[] | select(.default) | .preferred;
+      if .type == "flatpak" then .scope == "system" and .remote == "flathub"
+      else (.repo // "" | contains("/") | not) end)
+' apps.json >/dev/null || fail "default repository requirements"
+reject 'package' '.apps[0].preferred = {type:"cargo", package:"--list"}'
+
 echo 'Catalog checks passed'

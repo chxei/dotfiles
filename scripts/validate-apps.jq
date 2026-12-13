@@ -48,6 +48,10 @@ def source_key:
       | check(.remote | matches("[A-Za-z0-9][A-Za-z0-9_.-]*"); "invalid remote")
       | check(.scope | IN("system","user"); "invalid scope")
       | ["flatpak", .scope, .appId]
+    elif .type == "cargo" then
+      fields(["type","package"]; [])
+      | check(.package | matches("[A-Za-z0-9][A-Za-z0-9_-]*"); "invalid Cargo package")
+      | [.type, .package]
     elif .type == "file" then
       fields(["type","root","path"]; []) | file_key
     elif .type == "download" then download_key
