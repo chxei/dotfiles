@@ -124,7 +124,7 @@ Exercise the full catalog from an ordinary checkout and an isolated temporary di
 
 - [x] Review the [eight success criteria](../spec/SPEC-app-catalog.md#testing-strategy-and-success-criteria) against test results and the source decisions recorded during review.
 - [x] Confirm the implementation is confined to catalog data, validation and tests. The existing setup and restore scripts are unchanged.
-- [ ] Review the completed catalog with the user before starting the separate `app-audit` module.
+- [x] The user approved the completed catalog on 14 December 2026. Resume with the read-only `app-audit` specification.
 
 ## Verification record
 
