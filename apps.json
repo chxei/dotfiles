@@ -225,6 +225,211 @@
       "default": true,
       "preferred": { "type": "dnf", "package": "zpaq" },
       "alternatives": []
+    },
+    {
+      "id": "authenticator",
+      "name": "Authenticator",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "com.belmoussaoui.Authenticator", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "beekeeper-studio",
+      "name": "Beekeeper Studio",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "io.beekeeperstudio.Studio", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "appimages/beekeeper_studio.appimage" }
+      ]
+    },
+    {
+      "id": "cpu-x",
+      "name": "CPU-X",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "cpu-x" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "appimages/cpux.appimage" },
+        { "type": "flatpak", "appId": "io.github.thetumultuousunicornofdarkness.cpu-x", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "datagrip",
+      "name": "DataGrip",
+      "default": false,
+      "preferred": { "type": "file", "root": "data-bin", "path": "DataGrip/bin/datagrip" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "com.jetbrains.DataGrip", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "flatsweep",
+      "name": "Flatsweep",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "io.github.giantpinkrobots.flatsweep", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "freefilesync",
+      "name": "FreeFileSync",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "org.freefilesync.FreeFileSync", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "file", "root": "opt", "path": "FreeFileSync/FreeFileSync" }
+      ]
+    },
+    {
+      "id": "gear-lever",
+      "name": "Gear Lever",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "it.mijorus.gearlever", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "gpu-screen-recorder",
+      "name": "GPU Screen Recorder",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "com.dec05eba.gpu_screen_recorder", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "hardware-probe",
+      "name": "Hardware Probe",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "hw-probe" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "appimages/hardware_probe.appimage" },
+        { "type": "flatpak", "appId": "org.linux_hardware.hw-probe", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "helium",
+      "name": "Helium",
+      "default": false,
+      "preferred": { "type": "file", "root": "data-bin", "path": "appimages/helium.appimage" },
+      "alternatives": []
+    },
+    {
+      "id": "intellij-idea",
+      "name": "IntelliJ IDEA",
+      "default": false,
+      "preferred": { "type": "file", "root": "data-bin", "path": "idea/bin/idea" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "com.jetbrains.IntelliJ-IDEA-Ultimate", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "krokiet",
+      "name": "Krokiet",
+      "default": false,
+      "preferred": { "type": "file", "root": "data-bin", "path": "linux_krokiet_x86_64" },
+      "alternatives": []
+    },
+    {
+      "id": "losslesscut",
+      "name": "LosslessCut",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "no.mifi.losslesscut", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "appimages/losslesscut.appimage" }
+      ]
+    },
+    {
+      "id": "mornye",
+      "name": "Mornye",
+      "default": false,
+      "preferred": { "type": "file", "root": "data-bin", "path": "appimages/mornye.appimage" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "appimages/Mornye-v5.5.1-linux-x86_64.appimage" }
+      ]
+    },
+    {
+      "id": "opera",
+      "name": "Opera",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "com.opera.Opera", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "com.getpostman.Postman", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "Postman/Postman" }
+      ]
+    },
+    {
+      "id": "protonup-qt",
+      "name": "ProtonUp-Qt",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "net.davidotek.pupgui2", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "appimages/protonupqt.appimage" }
+      ]
+    },
+    {
+      "id": "rapidraw",
+      "name": "RapidRAW",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "io.github.CyberTimon.RapidRAW", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "stremio-service",
+      "name": "Stremio Service",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "com.stremio.Service", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "tagger",
+      "name": "Tagger",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "org.nickvision.tagger", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "thorium",
+      "name": "Thorium Browser",
+      "default": false,
+      "preferred": { "type": "file", "root": "opt", "path": "chromium.org/thorium/thorium-browser" },
+      "alternatives": [
+        { "type": "dnf", "package": "thorium-browser" }
+      ]
+    },
+    {
+      "id": "ungoogled-chromium",
+      "name": "Ungoogled Chromium",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "io.github.ungoogled_software.ungoogled_chromium", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "file", "root": "data-bin", "path": "ungoogled-chromium/chrome" }
+      ]
+    },
+    {
+      "id": "warehouse",
+      "name": "Warehouse",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "io.github.flattool.Warehouse", "remote": "flathub", "scope": "system" },
+      "alternatives": []
+    },
+    {
+      "id": "z-library",
+      "name": "Z-Library",
+      "default": false,
+      "preferred": { "type": "file", "root": "opt", "path": "Z-Library/Z-Library" },
+      "alternatives": [
+        { "type": "dnf", "package": "Z-Library" }
+      ]
+    },
+    {
+      "id": "zoom",
+      "name": "Zoom",
+      "default": false,
+      "preferred": { "type": "flatpak", "appId": "us.zoom.Zoom", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "dnf", "package": "zoom" }
+      ]
     }
   ]
 }

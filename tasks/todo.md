@@ -70,18 +70,18 @@ Add the ten other installed Flatpaks and the fifteen other applications from the
 
 **Acceptance**
 
-- [ ] The 25 additional identities are present with `default` set to false. The two LosslessCut formats share one ID. Krokiet remains distinct from Czkawka.
-- [ ] Check all six [packaged replacements](../spec/SPEC-app-catalog.md#existing-appimages) against their exact IDs or package names. Preserve known local paths as file evidence without requiring the data drive to be mounted.
-- [ ] Helium and Mornye remain detection-only pending verification. A proposed tier 6 source must have a reviewed reason why tiers 1–5 cannot meet the requirement.
+- [x] The 25 additional identities are present with `default` set to false. The two LosslessCut formats share one ID. Krokiet remains distinct from Czkawka.
+- [x] Check all six [packaged replacements](../spec/SPEC-app-catalog.md#existing-appimages) against their exact IDs or package names. Preserve known local paths as file evidence without requiring the data drive to be mounted.
+- [x] Helium and Mornye remain detection-only pending verification. A proposed tier 6 source must have a reviewed reason why tiers 1–5 cannot meet the requirement.
 
 **Verification**
 
-- [ ] Run `bash tests/app-catalog.sh` and compare the selected IDs before and after adding the optional records. They must be identical.
-- [ ] Inspect the LosslessCut, Krokiet and Mornye records for accidental duplicates or installable local paths.
+- [x] Run `bash tests/app-catalog.sh` and compare the selected IDs before and after adding the optional records. They must be identical.
+- [x] Inspect the LosslessCut, Krokiet and Mornye records for accidental duplicates or installable local paths.
 
 ## Checkpoint after Tasks 3–4
 
-- [ ] Run the standard checks. Review baseline membership and the optional desktop records against the spec.
+- [x] Run the standard checks. Review baseline membership and the optional desktop records against the spec.
 - [ ] Review any changed source with the user, including the higher-priority options considered for each last-resort choice.
 
 ## Task 5. Record developer tools

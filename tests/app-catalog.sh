@@ -144,4 +144,25 @@ jq -e '
 ' apps.json >/dev/null || fail "default repository requirements"
 reject 'package' '.apps[0].preferred = {type:"cargo", package:"--list"}'
 
+desktop_apps='authenticator beekeeper-studio cpu-x datagrip flatsweep
+freefilesync gear-lever gpu-screen-recorder hardware-probe helium intellij-idea
+krokiet losslesscut mornye opera postman protonup-qt rapidraw stremio-service
+tagger thorium ungoogled-chromium warehouse z-library zoom'
+
+jq -e --arg ids "$desktop_apps" '
+  INDEX(.apps[]; .id) as $apps
+  | all($ids | scan("\\S+"); $apps[.].default == false)
+    and $apps["cpu-x"].preferred.package == "cpu-x"
+    and $apps["hardware-probe"].preferred.package == "hw-probe"
+    and $apps["beekeeper-studio"].preferred.appId == "io.beekeeperstudio.Studio"
+    and $apps["protonup-qt"].preferred.appId == "net.davidotek.pupgui2"
+    and $apps.losslesscut.preferred.appId == "no.mifi.losslesscut"
+    and any($apps.losslesscut.alternatives[]; .path == "appimages/losslesscut.appimage")
+    and $apps.krokiet.preferred.path == "linux_krokiet_x86_64"
+    and $apps.helium.preferred.type == "file"
+    and $apps.mornye.preferred.type == "file"
+    and all(.apps[] | .preferred | select(.type == "flatpak");
+      .scope == "system" and .remote == "flathub")
+' apps.json >/dev/null || fail "optional desktop apps"
+
 echo 'Catalog checks passed'
