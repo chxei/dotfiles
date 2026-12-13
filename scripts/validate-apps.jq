@@ -1,0 +1,63 @@
+# Run with jq -e -s -f scripts/validate-apps.jq apps.json
+def check(condition; message):
+  if condition then . else error(message) end;
+
+def fields($required; $optional):
+  check(type == "object"; "expected an object")
+  | ($required - keys) as $missing
+  | (keys - $required - $optional) as $unknown
+  | check($missing == []; "missing \($missing | join(", "))")
+  | check($unknown == []; "unknown fields \($unknown | join(", "))");
+
+def matches($pattern):
+  type == "string" and test("\\A(?:" + $pattern + ")\\z");
+
+def file_key:
+  check(.root | IN("home", "data-bin", "opt"); "invalid root")
+  | check(.path | type == "string" and
+      (split("/") | length > 0 and all(.[]; matches("[A-Za-z0-9_.+ -]+") and . != "." and . != ".."));
+      "expected a safe relative path")
+  | ["file", .root, .path];
+
+# Identify what would be installed, regardless of which repository supplies it.
+def source_key:
+  check(type == "object" and has("type"); "missing source type")
+  | if .type == "dnf" then
+      fields(["type","package"]; ["repo"])
+      | check(.package | matches("[A-Za-z0-9][A-Za-z0-9_.+-]*"); "invalid RPM package")
+      | check((has("repo") | not) or (.repo | matches("[A-Za-z0-9][A-Za-z0-9._-]*(?:/[A-Za-z0-9][A-Za-z0-9._-]*)?")); "invalid repo")
+      | ["dnf", .package]
+    elif .type == "flatpak" then
+      fields(["type","appId","remote","scope"]; [])
+      | check(.appId | matches("[a-zA-Z_][a-zA-Z0-9_]*(?:\\.[a-zA-Z_][a-zA-Z0-9_]*)+\\.[a-zA-Z_][a-zA-Z0-9_-]*"); "invalid appId")
+      | check(.remote | matches("[A-Za-z0-9][A-Za-z0-9_.-]*"); "invalid remote")
+      | check(.scope | IN("system","user"); "invalid scope")
+      | ["flatpak", .scope, .appId]
+    elif .type == "file" then
+      fields(["type","root","path"]; []) | file_key
+    else error("unknown source type \(.type)") end;
+
+def validate_app:
+  fields(["id","name","default","preferred","alternatives"]; [])
+  | check(.id | matches("[a-z0-9]+(?:-[a-z0-9]+)*"); "invalid id")
+  | check(.name | type == "string" and test("\\S") and (test("[[:cntrl:]]") | not); "invalid name")
+  | check(.default | type == "boolean"; "default must be boolean")
+  | check(.alternatives | type == "array"; "alternatives must be an array")
+  | (.preferred | try source_key catch error("preferred: \(.)")) as $preferred
+  | check(.default == false or .preferred.type != "file"; "file cannot be a default")
+  | {id, sources: [$preferred,
+      (.alternatives | to_entries[] | .key as $n | .value
+        | try source_key catch error("alternatives[\($n)]: \(.)"))
+    ]};
+
+check(length == 1; "expected exactly one JSON document")
+| .[0] | fields(["apps"]; [])
+| check(.apps | type == "array"; "apps must be an array")
+| [.apps | to_entries[] | .key as $n | .value
+   | try validate_app catch error("apps[\($n)]: \(.)")]
+| group_by(.id)
+| map(check(length == 1; "duplicate id \(.[0].id)") | .[0])
+| [.[] | .id as $id | .sources[] | {id: $id, key: .}]
+| group_by(.key)
+| map(check(length == 1; "duplicate source \(.[0].key) in \(map(.id) | join(", "))"))
+| true

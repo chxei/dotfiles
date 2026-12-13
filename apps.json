@@ -1,0 +1,23 @@
+{
+  "apps": [
+    {
+      "id": "foliate",
+      "name": "Foliate",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "com.github.johnfactotum.Foliate", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "dnf", "package": "foliate" }
+      ]
+    },
+    {
+      "id": "joplin",
+      "name": "Joplin",
+      "default": true,
+      "preferred": { "type": "flatpak", "appId": "net.cozic.joplin_desktop", "remote": "flathub", "scope": "system" },
+      "alternatives": [
+        { "type": "dnf", "package": "joplin" },
+        { "type": "file", "root": "data-bin", "path": "appimages/joplin.appimage" }
+      ]
+    }
+  ]
+}

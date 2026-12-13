@@ -11,14 +11,14 @@ Start with the two agreed Flathub migrations. Exercise the entire path from JSON
 
 **Acceptance**
 
-- [ ] One UTF-8 JSON object holds an ordered `apps` array. Each entry has a unique lowercase kebab-case ID, nonblank name, boolean default, one preferred source and an alternatives array.
-- [ ] Foliate and Joplin use system Flathub with exact IDs `com.github.johnfactotum.Foliate` and `net.cozic.joplin_desktop`. Their RPMs and the Joplin AppImage path remain detection evidence. No entry requires `taw/joplin`.
-- [ ] Validate DNF, Flatpak and file fields. Reject empty or multiple documents, unknown fields or types, missing fields, duplicate IDs or source identities, unsafe package arguments and executable hooks. Invalid input exits nonzero with a location and reason on stderr.
+- [x] One UTF-8 JSON object holds an ordered `apps` array. Each entry has a unique lowercase kebab-case ID, nonblank name, boolean default, one preferred source and an alternatives array.
+- [x] Foliate and Joplin use system Flathub with exact IDs `com.github.johnfactotum.Foliate` and `net.cozic.joplin_desktop`. Their RPMs and the Joplin AppImage path remain detection evidence. No entry requires `taw/joplin`.
+- [x] Validate DNF, Flatpak and file fields. Reject empty or multiple documents, unknown fields or types, missing fields, duplicate IDs or source identities, unsafe package arguments and executable hooks. Invalid input exits nonzero with a location and reason on stderr.
 
 **Verification**
 
-- [ ] Run `bash tests/app-catalog.sh` with valid, malformed and reordered inputs. Check that the same ID maps to the same source after reordering.
-- [ ] Inspect the default listing. Each app appears once even with multiple alternatives.
+- [x] Run `bash tests/app-catalog.sh` with valid, malformed and reordered inputs. Check that the same ID maps to the same source after reordering.
+- [x] Inspect the default listing. Each app appears once even with multiple alternatives.
 
 ## Task 2. Validate downloads and COPR
 
