@@ -42,7 +42,7 @@ Use the 29 active entries in [`apps.sh`](../apps.sh) at Git revision `6b8191e` a
 | Pending compatibility checks | Keep FreeFileSync, Postman, Zoom, Ungoogled Chromium, DataGrip and IntelliJ IDEA detection-only. Their local executables identify the apps. Other formats may be recognized during an audit but cannot be selected for installation. |
 | Developer tools | Include opt-in entries for VS Code, Antigravity, ChatGPT, Codex CLI, Angular CLI, Cursor Agent, cod, zoxide, 7zz, ADB, pipx, Poetry, tidal-dl, GraalVM and JDK 11. Keep distinct JDKs separate. |
 
-Record a local file alone when no verified installation method is available. Listing a repository does not certify that it currently serves Fedora 45.
+When no verified installation method is available, use a local file as the preferred source. Listing a repository does not certify availability or authorize trusting its current configuration. Require package signature verification for vendor repositories. The inspected `antigravity-rpm` configuration had `gpgcheck=0` and needs correction before installation.
 
 ### Existing AppImages
 
@@ -108,7 +108,7 @@ Target Fedora 45 KDE on x86-64 with the existing Bash 5 and jq 1.8 tools. The ca
 
 ## Commands
 
-These are acceptance commands for the future implementation, run from the repository root.
+Run these checks from the repository root. The catalog contains 29 defaults, 26 opt-in apps and 14 detection-only records.
 
 ```bash
 jq -e -s -f scripts/validate-apps.jq apps.json

@@ -26,7 +26,6 @@ reject() {
 
 validate apps.json
 validate <<<"$sample"
-jq '.apps |= reverse' apps.json | validate
 jq -e '
   INDEX(.apps[]; .id) as $apps
   | ($apps.foliate.preferred == {type:"flatpak", remote:"flathub", scope:"system",
@@ -128,7 +127,9 @@ EXPECTED
 }
 
 check_defaults apps.json || fail "unexpected default inventory"
-if check_defaults <(jq '.apps[0].default = false | .apps += $sample.apps' --argjson sample "$sample" apps.json) >/dev/null; then
+if check_defaults <(jq --argjson sample "$sample" '
+    (.apps[] | select(.id == "anydesk")).default = false | .apps += $sample.apps
+' apps.json) >/dev/null; then
     fail "default substitution went undetected"
 fi
 jq -e '
@@ -148,11 +149,15 @@ desktop_apps='authenticator beekeeper-studio cpu-x datagrip flatsweep
 freefilesync gear-lever gpu-screen-recorder hardware-probe helium intellij-idea
 krokiet losslesscut mornye opera postman protonup-qt rapidraw stremio-service
 tagger thorium ungoogled-chromium warehouse z-library zoom'
+developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
+graalvm jdk-11 pipx poetry tidal-dl vscode zoxide'
+jq -e --arg ids "$desktop_apps $developer_apps" '
+  ([.apps[] | select(.default == false) | .id] | sort) == ([$ids | scan("\\S+")] | sort)
+' apps.json >/dev/null || fail "unexpected optional inventory"
 
-jq -e --arg ids "$desktop_apps" '
+jq -e '
   INDEX(.apps[]; .id) as $apps
-  | all($ids | scan("\\S+"); $apps[.].default == false)
-    and $apps["cpu-x"].preferred.package == "cpu-x"
+  | $apps["cpu-x"].preferred.package == "cpu-x"
     and $apps["hardware-probe"].preferred.package == "hw-probe"
     and $apps["beekeeper-studio"].preferred.appId == "io.beekeeperstudio.Studio"
     and $apps["protonup-qt"].preferred.appId == "net.davidotek.pupgui2"
@@ -179,12 +184,9 @@ reject 'unknown' '.apps[0].preferred = {type:"go", package:"example.org/test", s
 reject 'duplicate source' '.apps[0].alternatives = [
   {type:"pipx", package:"my_tool"}, {type:"pipx", package:"My-Tool"}]'
 
-developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
-graalvm jdk-11 pipx poetry tidal-dl vscode zoxide'
-jq -e --arg ids "$developer_apps" '
+jq -e '
   INDEX(.apps[]; .id) as $apps
-  | all($ids | scan("\\S+"); $apps[.].default == false)
-    and $apps["7zz"].preferred.package == "7zip-standalone-all"
+  | $apps["7zz"].preferred.package == "7zip-standalone-all"
     and $apps.adb.preferred.package == "android-tools"
     and $apps["angular-cli"].preferred == {type:"npm", package:"@angular/cli"}
     and $apps["codex-cli"].preferred == {type:"npm", package:"@openai/codex"}
@@ -192,5 +194,33 @@ jq -e --arg ids "$developer_apps" '
     and $apps["tidal-dl"].preferred == {type:"pipx", package:"tidal-dl"}
     and $apps.graalvm.preferred.path != $apps["jdk-11"].preferred.path
 ' apps.json >/dev/null || fail "developer tools"
+
+# Reproduce a fresh checkout without package managers, a populated home or mounted data.
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/home" "$work/bin" "$work/scripts"
+ln -s "$(command -v jq)" "$work/bin/jq"
+cp apps.json "$work/"
+cp scripts/validate-apps.jq "$work/scripts/"
+jq '.apps |= reverse' apps.json >"$work/reversed.json"
+jq '.apps[0].alternatives += [.apps[0].preferred]' apps.json >"$work/invalid.json"
+listing='.apps[] | select(.default) | [.id, .preferred.type] | @tsv'
+jq -r "$listing" apps.json >"$work/expected"
+(
+    cd "$work"
+    export HOME="$PWD/home" PATH="$PWD/bin"
+    validate apps.json
+    validate reversed.json
+    if validate invalid.json 2>error; then
+        fail "duplicate in isolated catalog"
+    fi
+    [[ $(<error) == *"duplicate source"* ]] || fail "unexpected isolated error"
+    jq -r "$listing" apps.json >actual
+    jq -e -s '(.[0].apps | INDEX(.id)) == (.[1].apps | INDEX(.id))' apps.json reversed.json >/dev/null
+)
+cmp "$work/expected" "$work/actual"
+cmp apps.json "$work/apps.json"
+cmp scripts/validate-apps.jq "$work/scripts/validate-apps.jq"
+check_defaults "$work/reversed.json"
 
 echo 'Catalog checks passed'

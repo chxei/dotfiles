@@ -111,16 +111,21 @@ Exercise the full catalog from an ordinary checkout and an isolated temporary di
 
 **Acceptance**
 
-- [ ] Verify the exact union of the reviewed baseline and 40 additional identities. A reordered copy preserves the ID-to-source mapping and selected ID set. A preferred source repeated as an alternative fails validation.
-- [ ] The same catalog yields identical results with an empty temporary home, a nonexistent test data root and a restricted command path. Leave real mounts and system tools untouched.
-- [ ] Neither success nor failure modifies the input files or legacy configuration. Tests clean up their temporary files and leave the checkout unchanged.
+- [x] Verify the exact union of the reviewed baseline and 40 additional identities. A reordered copy preserves the ID-to-source mapping and selected ID set. A preferred source repeated as an alternative fails validation.
+- [x] The same catalog yields identical results with an empty temporary home, a nonexistent test data root and a restricted command path. Leave real mounts and system tools untouched.
+- [x] Neither success nor failure modifies the input files or legacy configuration. Tests clean up their temporary files and leave the checkout unchanged.
 
 **Verification**
 
-- [ ] Run the standard checks from the repository root. Compare `git status --short --untracked-files=all` before and after, and check input contents for changes.
-- [ ] Run `bash tests/app-catalog.sh` twice. Confirm that the second run passes without relying on files created by the first.
+- [x] Run the standard checks from the repository root. Compare `git status --short --untracked-files=all` before and after, and check input contents for changes.
+- [x] Run `bash tests/app-catalog.sh` twice. Confirm that the second run passes without relying on files created by the first.
 
 ## Checkpoint after Tasks 5–6
 
-- [ ] Review the [eight success criteria](../spec/SPEC-app-catalog.md#testing-strategy-and-success-criteria) against test results and the source decisions recorded during review.
-- [ ] Confirm the changes are confined to catalog data, validation and tests. Review the completed catalog with the user before starting the separate `app-audit` module.
+- [x] Review the [eight success criteria](../spec/SPEC-app-catalog.md#testing-strategy-and-success-criteria) against test results and the source decisions recorded during review.
+- [x] Confirm the implementation is confined to catalog data, validation and tests. The existing setup and restore scripts are unchanged.
+- [ ] Review the completed catalog with the user before starting the separate `app-audit` module.
+
+## Verification record
+
+All six tasks passed on Fedora 45 with jq 1.8.2 and Bash 5.3. The suite also passed with an empty temporary home and restricted command path. Both runs left the checkout unchanged. A separate comparison matched all 39 Flatpak IDs against cached Flathub metadata and found all 28 recorded files. These checks establish presence only. No app was installed or launched.
