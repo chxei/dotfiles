@@ -93,14 +93,14 @@ Add the 15 developer tools, including language-managed CLIs, native host tools a
 
 **Acceptance**
 
-- [ ] Each developer tool is opt-in. Keep GraalVM and JDK 11 distinct. Preserve CLI identities such as `7zz` and ADB when their RPM names differ.
-- [ ] Validate one manager-specific identifier for each `npm`, `pipx` or `go` source. Accept scoped npm names and Go module paths. Reject options, command strings and unsupported fields.
-- [ ] Retain existing local executables as detection evidence where applicable. No record runs a setup script, repairs a runtime or changes a selection based on the host.
+- [x] Each developer tool is opt-in. Keep GraalVM and JDK 11 distinct. Preserve CLI identities such as `7zz` and ADB when their RPM names differ.
+- [x] Validate one manager-specific identifier for each `npm`, `pipx` or `go` source. Accept scoped npm names and Go module paths. Reject options, command strings and unsupported fields.
+- [x] Retain existing local executables as detection evidence where applicable. No record runs a setup script, repairs a runtime or changes a selection based on the host.
 
 **Verification**
 
-- [ ] Run `bash tests/app-catalog.sh` with positive and negative cases for all three managers. Check that identically named packages from distinct managers are distinguishable.
-- [ ] Compare the developer tool IDs against the spec and confirm the default listing has not changed.
+- [x] Run `bash tests/app-catalog.sh` with positive and negative cases for all three managers. Check that identically named packages from distinct managers are distinguishable.
+- [x] Compare the developer tool IDs against the spec and confirm the default listing has not changed.
 
 ## Task 6. Prove the catalog works offline
 

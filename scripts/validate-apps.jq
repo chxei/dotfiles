@@ -35,6 +35,18 @@ def download_key:
       "AppImage requires format appimage")
   | if .format == "rpm" then rpm_key else file_key end;
 
+def manager_key:
+  fields(["type","package"]; [])
+  | (if .type == "npm" then "(?:@[a-z0-9][a-z0-9._-]*/)?[a-z0-9][a-z0-9._-]*"
+     elif .type == "pipx" then "[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
+     elif .type == "go" then "[a-z0-9][a-z0-9.-]*\\.[a-z0-9-]+(?:/[A-Za-z0-9_][A-Za-z0-9_.-]*)+"
+     else "[A-Za-z0-9][A-Za-z0-9_-]*"
+     end) as $pattern
+  | check(.package | matches($pattern); "invalid \(.type) package")
+  # Python distribution names are case-insensitive with equivalent separators.
+  | if .type == "pipx" then .package |= (ascii_downcase | gsub("[-_.]+"; "-")) else . end
+  | [.type, .package];
+
 # Compare installation targets even when sources use different delivery methods.
 def source_key:
   check(type == "object" and has("type"); "missing source type")
@@ -48,10 +60,7 @@ def source_key:
       | check(.remote | matches("[A-Za-z0-9][A-Za-z0-9_.-]*"); "invalid remote")
       | check(.scope | IN("system","user"); "invalid scope")
       | ["flatpak", .scope, .appId]
-    elif .type == "cargo" then
-      fields(["type","package"]; [])
-      | check(.package | matches("[A-Za-z0-9][A-Za-z0-9_-]*"); "invalid Cargo package")
-      | [.type, .package]
+    elif .type | IN("npm","pipx","go","cargo") then manager_key
     elif .type == "file" then
       fields(["type","root","path"]; []) | file_key
     elif .type == "download" then download_key

@@ -165,4 +165,30 @@ jq -e --arg ids "$desktop_apps" '
       .scope == "system" and .remote == "flathub")
 ' apps.json >/dev/null || fail "optional desktop apps"
 
+jq '.apps[0].alternatives = [
+  {type:"npm", package:"demo"}, {type:"pipx", package:"demo"},
+  {type:"cargo", package:"demo"}, {type:"go", package:"example.org/team/demo"}
+]' <<<"$sample" | validate
+reject 'package' '.apps[0].preferred = {type:"npm", package:"--global"}'
+reject 'package' '.apps[0].preferred = {type:"npm", package:"foo/bar"}'
+reject 'package' '.apps[0].preferred = {type:"pipx", package:"demo; echo test"}'
+reject 'package' '.apps[0].preferred = {type:"go", package:"example.org/../other"}'
+reject 'unknown' '.apps[0].preferred = {type:"go", package:"example.org/test", script:"hook"}'
+reject 'duplicate source' '.apps[0].alternatives = [
+  {type:"pipx", package:"my_tool"}, {type:"pipx", package:"My-Tool"}]'
+
+developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
+graalvm jdk-11 pipx poetry tidal-dl vscode zoxide'
+jq -e --arg ids "$developer_apps" '
+  INDEX(.apps[]; .id) as $apps
+  | all($ids | scan("\\S+"); $apps[.].default == false)
+    and $apps["7zz"].preferred.package == "7zip-standalone-all"
+    and $apps.adb.preferred.package == "android-tools"
+    and $apps["angular-cli"].preferred == {type:"npm", package:"@angular/cli"}
+    and $apps["codex-cli"].preferred == {type:"npm", package:"@openai/codex"}
+    and $apps.cod.preferred == {type:"go", package:"github.com/dim-an/cod"}
+    and $apps["tidal-dl"].preferred == {type:"pipx", package:"tidal-dl"}
+    and $apps.graalvm.preferred.path != $apps["jdk-11"].preferred.path
+' apps.json >/dev/null || fail "developer tools"
+
 echo 'Catalog checks passed'

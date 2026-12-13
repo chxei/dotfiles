@@ -227,6 +227,38 @@
       "alternatives": []
     },
     {
+      "id": "7zz",
+      "name": "7-Zip standalone (7zz)",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "7zip-standalone-all" },
+      "alternatives": [
+        { "type": "file", "root": "home", "path": ".local/bin/7zz" }
+      ]
+    },
+    {
+      "id": "adb",
+      "name": "Android Debug Bridge",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "android-tools" },
+      "alternatives": [
+        { "type": "file", "root": "home", "path": ".local/bin/platform-tools/adb" }
+      ]
+    },
+    {
+      "id": "angular-cli",
+      "name": "Angular CLI",
+      "default": false,
+      "preferred": { "type": "npm", "package": "@angular/cli" },
+      "alternatives": []
+    },
+    {
+      "id": "antigravity",
+      "name": "Antigravity",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "antigravity", "repo": "antigravity-rpm" },
+      "alternatives": []
+    },
+    {
       "id": "authenticator",
       "name": "Authenticator",
       "default": false,
@@ -243,6 +275,29 @@
       ]
     },
     {
+      "id": "chatgpt",
+      "name": "ChatGPT",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "chatgpt", "repo": "openai-chatgpt" },
+      "alternatives": []
+    },
+    {
+      "id": "cod",
+      "name": "cod",
+      "default": false,
+      "preferred": { "type": "go", "package": "github.com/dim-an/cod" },
+      "alternatives": [
+        { "type": "file", "root": "home", "path": ".local/bin/cod" }
+      ]
+    },
+    {
+      "id": "codex-cli",
+      "name": "Codex CLI",
+      "default": false,
+      "preferred": { "type": "npm", "package": "@openai/codex" },
+      "alternatives": []
+    },
+    {
       "id": "cpu-x",
       "name": "CPU-X",
       "default": false,
@@ -251,6 +306,13 @@
         { "type": "file", "root": "data-bin", "path": "appimages/cpux.appimage" },
         { "type": "flatpak", "appId": "io.github.thetumultuousunicornofdarkness.cpu-x", "remote": "flathub", "scope": "system" }
       ]
+    },
+    {
+      "id": "cursor-agent",
+      "name": "Cursor Agent",
+      "default": false,
+      "preferred": { "type": "file", "root": "home", "path": ".local/bin/cursor-agent" },
+      "alternatives": []
     },
     {
       "id": "datagrip",
@@ -292,6 +354,13 @@
       "alternatives": []
     },
     {
+      "id": "graalvm",
+      "name": "GraalVM JDK",
+      "default": false,
+      "preferred": { "type": "file", "root": "home", "path": ".local/bin/graalvm-jdk/bin/java" },
+      "alternatives": []
+    },
+    {
       "id": "hardware-probe",
       "name": "Hardware Probe",
       "default": false,
@@ -316,6 +385,13 @@
       "alternatives": [
         { "type": "flatpak", "appId": "com.jetbrains.IntelliJ-IDEA-Ultimate", "remote": "flathub", "scope": "system" }
       ]
+    },
+    {
+      "id": "jdk-11",
+      "name": "JDK 11",
+      "default": false,
+      "preferred": { "type": "file", "root": "home", "path": ".local/bin/jdk-11/bin/java" },
+      "alternatives": []
     },
     {
       "id": "krokiet",
@@ -348,6 +424,25 @@
       "default": false,
       "preferred": { "type": "flatpak", "appId": "com.opera.Opera", "remote": "flathub", "scope": "system" },
       "alternatives": []
+    },
+    {
+      "id": "pipx",
+      "name": "pipx",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "pipx" },
+      "alternatives": [
+        { "type": "file", "root": "home", "path": ".local/bin/pipx" }
+      ]
+    },
+    {
+      "id": "poetry",
+      "name": "Poetry",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "poetry" },
+      "alternatives": [
+        { "type": "pipx", "package": "poetry" },
+        { "type": "file", "root": "home", "path": ".local/bin/poetry" }
+      ]
     },
     {
       "id": "postman",
@@ -398,12 +493,30 @@
       ]
     },
     {
+      "id": "tidal-dl",
+      "name": "tidal-dl",
+      "default": false,
+      "preferred": { "type": "pipx", "package": "tidal-dl" },
+      "alternatives": [
+        { "type": "file", "root": "home", "path": ".local/bin/tidal-dl" }
+      ]
+    },
+    {
       "id": "ungoogled-chromium",
       "name": "Ungoogled Chromium",
       "default": false,
       "preferred": { "type": "flatpak", "appId": "io.github.ungoogled_software.ungoogled_chromium", "remote": "flathub", "scope": "system" },
       "alternatives": [
         { "type": "file", "root": "data-bin", "path": "ungoogled-chromium/chrome" }
+      ]
+    },
+    {
+      "id": "vscode",
+      "name": "Visual Studio Code",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "code", "repo": "code" },
+      "alternatives": [
+        { "type": "flatpak", "appId": "com.visualstudio.code", "remote": "flathub", "scope": "system" }
       ]
     },
     {
@@ -429,6 +542,15 @@
       "preferred": { "type": "flatpak", "appId": "us.zoom.Zoom", "remote": "flathub", "scope": "system" },
       "alternatives": [
         { "type": "dnf", "package": "zoom" }
+      ]
+    },
+    {
+      "id": "zoxide",
+      "name": "zoxide",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "zoxide" },
+      "alternatives": [
+        { "type": "file", "root": "home", "path": ".local/bin/zoxide" }
       ]
     }
   ]
