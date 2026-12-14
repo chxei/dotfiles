@@ -98,9 +98,12 @@ def go_tools($inv; $preferred; $sources):
 def managed($list; $preferred):
   if $list == null then unchecked(.; "\(.type) inventory unavailable")
   else . as $expected
+    | (if . == $preferred then "preferred" else "other" end) as $match
     | ($list[] | select(.package == $expected.package)) as $file
     | (if $file.error != "" then unchecked(.; $file.error) else empty end),
-      executable($file; if . == $preferred then "preferred" else "other" end)
+      (if $file.path == null then empty
+       elif $file.path == "" then copy(.; $match)
+       else executable($file; $match) end)
   end;
 
 # Prefer managed evidence when several paths point to one executable.
@@ -125,7 +128,7 @@ def observe($inv; $preferred; $sources):
   | (if .type == "flatpak" then flatpaks($inv; $preferred)
      elif .type == "dnf" or .format == "rpm" then rpms($inv.rpm; $preferred)
      elif .root then files($inv; $preferred)
-     elif .type == "cargo" then managed($inv.cargo; $preferred)
+     elif .type | IN("cargo","npm") then managed($inv[.type]; $preferred)
      elif .type == "go" then go_tools($inv; $preferred; $sources)
      else unchecked(.; "check not yet implemented") end)
   | if .match and $expected.type == "download" and $expected == $preferred then
@@ -177,7 +180,7 @@ def terminal:
 .[0] as $catalog
 | (.[1:] | add // {}) as $raw
 | {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory),
-   rpm: ($raw | rpm_inventory), files: $raw.files, cargo: $raw.cargo} as $inv
+   rpm: ($raw | rpm_inventory), files: $raw.files, cargo: $raw.cargo, npm: $raw.npm} as $inv
 | {apps: ($catalog.apps | map(row($inv)))}
 | (if $mode == "json" then . else terminal end),
   (if any(.apps[]; .unchecked != []) then "" | halt_error(1) else empty end)

@@ -468,4 +468,54 @@ expect '[.apps[].copies|length]==[1,2,1]'
 [[ $(grep -c '^version -m ' calls) == 1 ]] || fail 'read Go metadata more than once'
 [[ $(fixture_state) == "$before" ]] || fail 'changed a local inventory or application file'
 
+# Use only npm's global root. A scoped name, its lookalikes and a linked
+# launcher must not be mistaken for three different installations.
+cat >bin/npm <<'SH'
+#!/bin/bash
+echo "npm $*" >>"$PROBE_LOG"
+[[ $* == 'root --global --offline --ignore-scripts --no-update-notifier --logs-max=0 --cache=/dev/null --logs-dir=/dev/null' ]] || exit 2
+echo "$NPM_ROOT"
+exit "$NPM_EXIT"
+SH
+chmod +x bin/npm
+export NPM_ROOT="$HOME/global packages/node_modules" NPM_EXIT=0
+mkdir -p "$NPM_ROOT"/{cli,@other/cli,@demo/cli-extra}
+echo '{"name":"@other/cli","version":"1"}' >"$NPM_ROOT/@other/cli/package.json"
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"cli","name":"CLI","default":false,"preferred":{"type":"npm","package":"@demo/cli"},
+   "alternatives":[{"type":"file","root":"home","path":".local/bin/run-demo"}]},
+  {"id":"other","name":"Other","default":true,"preferred":{"type":"npm","package":"@other/cli"},
+   "alternatives":[]}
+]}
+JSON
+audit 0 --json
+expect '.apps[0].status=="missing" and .apps[1].copies==[
+    {source:.apps[1].preferred,match:"preferred",paths:[],problems:[]}]'
+[[ $(grep -c '^npm ' calls) == 1 ]] || fail 'queried npm more than once'
+package=$NPM_ROOT/@demo/cli
+mkdir -p "$package/bin"
+cp data/bin/mornye "$package/bin/run.js"
+ln -s "$package/bin/run.js" "$HOME/.local/bin/run-demo"
+echo '{"name":"@demo/cli","version":"1","bin":{"run-demo":"./bin/run.js"}}' >"$package/package.json"
+audit 0 --json
+expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source==.preferred
+    and (.copies[0].paths|length)==2'
+for corrupt in 'bad' '{"name":"@other/cli","version":"1"}' '{"name":"@demo/cli","version":"1","bin":"../outside"}'; do
+    echo "$corrupt" >"$package/package.json"
+    audit 1 --json
+    expect '.apps[0].status=="found" and .apps[0].unchecked[0].source.type=="npm"
+        and .apps[1].status=="found" and .apps[1].unchecked==[]'
+done
+mv "$HOME/.local/bin/run-demo" "$HOME/saved-demo"
+audit 1 --json
+expect '.apps[0].status=="unknown"'
+echo '{"name":"@demo/cli","version":"1","bin":"bin/absent"}' >"$package/package.json"
+audit 0 --json
+expect '.apps[0] | .status=="found" and .findings==["broken"]'
+NPM_EXIT=1
+audit 1 --json
+expect 'all(.apps[]; .status=="unknown")'
+NPM_EXIT=0
+
 echo 'Audit checks passed'

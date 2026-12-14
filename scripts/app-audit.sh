@@ -141,21 +141,66 @@ collect_files() {
     done | jq -s '{files:from_entries}'
 }
 
+# A package can have several executables, or no exposed command at all.
+managed_file() {
+    local package=$1 path=$2 identity='' problem='' error=''
+    if [[ $path ]]; then
+        inspect_file "$path"
+        [[ $identity || $problem || $error ]] || problem='missing executable'
+    fi
+    jq -n --arg package "$package" --arg path "$path" --arg identity "$identity" \
+        --arg problem "$problem" --arg error "$error" \
+        '{$package,$path,$identity,$problem,$error}'
+}
+
+confirmed_missing() {
+    local info
+    ! info=$(LC_ALL=C stat -L -- "$1" 2>&1) &&
+        [[ $info == *': No such file or directory' && ! -L $1 ]]
+}
+
+# Resolve npm's configured prefix without logs, cache writes or update checks.
+# Inspect only exact catalog packages, including the scope directory.
+collect_npm() {
+    local root package dir bins bin
+    if ! root=$(NODE_OPTIONS= NODE_DISABLE_COMPILE_CACHE=1 npm root --global --offline --ignore-scripts \
+        --no-update-notifier --logs-max=0 --cache=/dev/null --logs-dir=/dev/null 2>/dev/null) ||
+        [[ $root != /* || $root == *[[:cntrl:]]* || ! -d $root || ! -x $root ]]; then
+        echo '{"npm":null}'
+        return
+    fi
+    jq -r '.apps[] | (.preferred, .fallbacks[]?, .alternatives[])
+        | select(.type=="npm") | .package' <<<"$catalog" |
+    while IFS= read -r package; do
+        dir=$root/$package
+        if confirmed_missing "$dir"; then continue; fi
+        if [[ ! -f $dir/package.json ]] || ! bins=$(jq -sr --arg package "$package" '
+            if length != 1 or .[0].name != $package or (.[0].version | type != "string" or length == 0)
+            then error("invalid package") end
+            | .[0].bin
+            | if . == null then empty elif type == "object" then .[] else . end
+            | if type == "string" and (split("/") | length > 0 and
+                all(.[]; . != ".." and test("\\A[A-Za-z0-9_.+ -]+\\z")))
+              then . else error("invalid executable") end' "$dir/package.json" 2>/dev/null); then
+            jq -n --arg package "$package" '{$package,error:"invalid or unreadable npm manifest"}' || return 2
+            continue
+        fi
+        while IFS= read -r bin; do
+            managed_file "$package" "${bin:+$dir/${bin#./}}" || return 2
+        done <<<"$bins"
+    done | jq -s '{npm:.}'
+}
+
 # Cargo records the names it installed, which can differ from the crate name.
 # Reading the registry directly avoids running Cargo and its configuration.
 collect_cargo() {
-    local root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-${HOME:+$HOME/.cargo}}} info records
-    local package bin path identity problem error
+    local root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-${HOME:+$HOME/.cargo}}} records package bin
     if [[ $root != /* ]]; then
         echo '{"cargo":null}'
         return
     fi
-    if ! info=$(LC_ALL=C stat -L -- "$root" 2>&1); then
-        if [[ $info == *': No such file or directory' && ! -L $root ]]; then
-            echo '{"cargo":[]}'
-        else
-            echo '{"cargo":null}'
-        fi
+    if confirmed_missing "$root"; then
+        echo '{"cargo":[]}'
         return
     fi
     if [[ ! -f $root/.crates2.json ]] || ! records=$(jq -sr --argjson catalog "$catalog" '
@@ -175,12 +220,7 @@ collect_cargo() {
     fi
     while IFS=$'\t' read -r package bin; do
         [[ $package ]] || continue
-        path=$root/bin/$bin
-        inspect_file "$path"
-        [[ $identity || $problem || $error ]] || problem='missing executable'
-        jq -n --arg package "$package" --arg path "$path" --arg identity "$identity" \
-            --arg problem "$problem" --arg error "$error" \
-            '{$package,$path,$identity,$problem,$error}' || return 2
+        managed_file "$package" "$root/bin/$bin" || return 2
     done <<<"$records" | jq -s '{cargo:.}'
 }
 
@@ -191,6 +231,9 @@ collect() {
     fi
     if [[ " $types " == *" cargo "* ]]; then
         collect_cargo || return 2
+    fi
+    if [[ " $types " == *" npm "* ]]; then
+        collect_npm || return 2
     fi
     if [[ " $types " == *" flatpak "* ]]; then
         probe system flatpak list --app --system --columns=application,origin || return 2
