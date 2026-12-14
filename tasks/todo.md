@@ -160,10 +160,11 @@ All offline checks passed with a simulated Cargo manager in a private root conta
 
 ## Task 16. Verify the complete installer offline
 
-**Dependencies** — 1–15. **Scope** — S. **Files** — `tests/app-installer.sh`.
+**Dependencies** — 1–15. **Scope** — S. **Files** — `tests/app-installer.sh`, `TESTED-VERSIONS.md`.
 
 - [ ] Check all [seven acceptance groups](../spec/SPEC-app-installer.md#testing-strategy-and-success-criteria) with the complete inventory, reordered records and a renamed sample. Confirm 29 defaults, 25 opt-ins and 12 detection-only records. Keep all decisions independent of names, positions and saved state.
 - [ ] **Verify** exact stdout outcomes, stderr diagnostics, exits 0, 1 and 2, call counts and order. Compare fixture contents and Git status before and after the suite. Confirm no real network, elevation, application launch, setup script or host change.
+- [ ] Create `TESTED-VERSIONS.md` in the repository root. Record the exact versions of Bash, jq, Cargo, Go and every other dependency used by the installer and audit, along with the checks that passed for each version. Mark tools exercised only through simulations as unverified.
 
 ### Final review
 
