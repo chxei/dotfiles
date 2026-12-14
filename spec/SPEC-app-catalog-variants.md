@@ -1,14 +1,14 @@
-# Catalog changes for Krokiet and installation variants
+# Catalog changes for Krokiet, installation variants and Fedora OpenJDK
 
 Proposed change to [`app-catalog` V1](SPEC-app-catalog.md) for the [audit](SPEC-app-audit.md) and future installer.
 
 ## Objective
 
-Choose each app once. Allow more than one approved installation method while preventing a second installation. Replace the old Czkawka GTK selection with Krokiet.
+Choose each app once. Allow more than one approved installation method while preventing a second installation. Replace the old Czkawka GTK selection with Krokiet. Install only Fedora's latest OpenJDK and its required dependencies when the JDK is selected.
 
 ## Current behavior
 
-[V1](SPEC-app-catalog.md#catalog-contract-and-code-style) selects Czkawka by default and lists Krokiet separately for detection. Only `preferred` is installable. All `alternatives` are evidence for the audit. The shipped catalog and tests retain those rules until this change is implemented.
+[V1](SPEC-app-catalog.md#catalog-contract-and-code-style) selects Czkawka by default and lists Krokiet separately for detection. Only `preferred` is installable. All `alternatives` are evidence for the audit. GraalVM and JDK 11 are detection-only. The shipped catalog and tests retain those rules until this change is implemented.
 
 ## Proposed catalog contract
 
@@ -24,7 +24,7 @@ Validate every source and enforce target uniqueness across all three fields and 
 
 ## Krokiet replaces Czkawka
 
-Use one default ID, `krokiet`. Resolve a previous `czkawka` selection to that ID before deduplicating selections. Retire the standalone `czkawka` row. The resulting inventory has **68 apps** with **29 defaults** (15 DNF, 12 system Flathub, 2 Cargo), **26 opt-ins** and **13 detection-only** entries.
+Use one default ID, `krokiet`. Resolve a previous `czkawka` selection to that ID before deduplicating selections. Retire the standalone `czkawka` row.
 
 [Upstream](https://github.com/qarmin/czkawka#readme) identifies Krokiet as the successor to the GTK frontend. The [Flathub manifest](https://github.com/flathub/com.github.qarmin.czkawka/blob/master/com.github.qarmin.czkawka.yaml) still launches `czkawka_gui`. The Fedora 45, RPM Fusion and Flathub caches checked on 14 December 2026 had no separate Krokiet package.
 
@@ -48,11 +48,39 @@ Proposed `fallbacks` entry, using the [published release digest](https://api.git
 }
 ```
 
+## Fedora OpenJDK only
+
+Add one opt-in developer tool, `jdk-latest`. Keep GraalVM and JDK 11 as separate detection-only records. Neither can satisfy this selection or be installed. The JDK overrides the general source priority and fallback rules.
+
+```json
+{
+  "id": "jdk-latest",
+  "name": "Latest Fedora OpenJDK",
+  "default": false,
+  "preferred": { "type": "dnf", "package": "java-latest-openjdk-devel", "repo": "fedora" },
+  "alternatives": []
+}
+```
+
+Use the newest available build of Fedora's rolling `java-latest-openjdk-devel` package. It supplies `javac` and requires the matching runtime. Request only this package and let DNF resolve required dependencies. Restrict the entire transaction to the official `fedora` and `updates` repositories with package signature checks enabled. Do not mix it with a transaction that enables other repositories.
+
+The future installer should use the following DNF 5 command when a selected JDK is confirmed missing.
+
+```bash
+sudo dnf5 --refresh --best --repo=fedora,updates --setopt=install_weak_deps=False \
+    '--setopt=*.skip_if_unavailable=False' '--setopt=*.pkg_gpgcheck=True' \
+    install java-latest-openjdk-devel
+```
+
+Stop and report any failure. Never fall back to an older JDK, a third-party repository, SDKMAN, a standalone RPM or a download. The [legacy Java helper](../scripts/appsSetup.sh#L46) explicitly requests the runtime and `jmods` with unrestricted repositories. Exclude that path from the new workflow. Leave existing JDKs and Java alternatives untouched.
+
 ## Success criteria
 
 1. Exactly one default replaces the former two records. Selecting either or both IDs yields one Krokiet choice. All unrelated IDs, defaults and sources remain unchanged.
 2. The offline catalog checks cover valid ordered fallbacks, malformed sources, duplicate targets and attempts to turn detection-only entries into installable apps. Records without `fallbacks` retain their existing behavior.
 3. The [audit handoff](SPEC-app-audit.md#one-installation-per-app) applies to every variant. The future installer skips existing copies, stops at the first success and advances only after a confirmed clean failure. A legacy Czkawka installation requires migration review.
+4. After both changes, the inventory has **69 apps** with **29 defaults** (15 DNF, 12 system Flathub, 2 Cargo), **27 opt-ins** and **13 detection-only** entries. Only `jdk-latest` is installable among the JDKs.
+5. Reject a different JDK package, source or nonempty fallback list. Verify that a newer third-party package cannot win and a dependency available only outside Fedora makes the transaction fail without retrying elsewhere.
 
 ## Boundaries
 

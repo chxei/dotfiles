@@ -1,12 +1,12 @@
 # Fedora application audit — V1
 
-Draft for review · [`app-audit` in the capability map](capability-map.md) · Depends on [`app-catalog` V1](SPEC-app-catalog.md) with the [proposed Krokiet and variant changes](SPEC-app-catalog-variants.md)
+Draft for review · [`app-audit` in the capability map](capability-map.md) · Depends on [`app-catalog` V1](SPEC-app-catalog.md) with the [proposed catalog changes](SPEC-app-catalog-variants.md)
 
 ## Objective
 
 Before restoring my Fedora KDE workstation, I want to see which catalog apps are missing, installed another way, duplicated or visibly broken. For each finding, show the preferred source, the local evidence and anything the audit could not check. The future installer must be able to distinguish confirmed absence from uncertainty without parsing terminal text.
 
-Audit every logical app in [`apps.json`](../apps.json) once, in catalog order. After the Krokiet replacement the inventory has 29 defaults, 26 opt-ins and 13 detection-only apps. Show missing defaults separately from absent optional apps. A preferred `file` means detection only, even when a packaged alternative exists. Take all source choices from the catalog. Never recalculate the installation priorities during an audit.
+Audit every logical app in [`apps.json`](../apps.json) once, in catalog order. After the Krokiet replacement and Fedora OpenJDK addition the inventory has 29 defaults, 27 opt-ins and 13 detection-only apps. Show missing defaults separately from absent optional apps. A preferred `file` means detection only, even when a packaged alternative exists. Take all source choices from the catalog. Never recalculate the installation priorities during an audit.
 
 ## Commands
 
@@ -71,6 +71,8 @@ The future installer consumes a fresh report by canonical ID. Deduplicate select
 
 For example, if Cargo installs Krokiet successfully, never fetch the binary. If Cargo fails cleanly and a fresh audit confirms absence, the pinned binary may be tried once. A rerun that finds either copy makes zero attempts.
 
+**[Fedora OpenJDK](SPEC-app-catalog-variants.md#fedora-openjdk-only) has no fallback.** Only `java-latest-openjdk-devel` from `fedora` or `updates` matches the `jdk-latest` preference. A different origin for that RPM is `other` and an unknown origin is `unverified`. Both block automatic installation. A runtime alone, `jmods`, GraalVM or JDK 11 cannot establish that the Fedora development package is present. The audit checks the installed package and its recorded origin offline. DNF resolves the newest available build at installation time.
+
 ## Evidence rules
 
 Inspect the preferred source, every approved fallback and every detection alternative, even after a match. Restrict discovery to catalog identities and the current user's and system's relevant inventories. A package listing in a remote repository, a similar name or a command on `PATH` alone cannot establish installation.
@@ -119,12 +121,13 @@ bash -n tests/app-audit.sh
 bash tests/app-audit.sh
 ```
 
-1. **Coverage.** The revised catalog yields 68 distinct rows and the three expected group counts. Reordering the catalog changes only row order. A smaller valid fixture works. Invalid input exits 2 before any probe.
+1. **Coverage.** The revised catalog yields 69 distinct rows and the three expected group counts. Reordering the catalog changes only row order. A smaller valid fixture works. Invalid input exits 2 before any probe.
 2. **Source differences.** A Foliate RPM alone is found with `different-source`. A user-only Joplin Flatpak differs from system Flathub. Test a wrong remote, a wrong required RPM repo, an unknown origin and an old build from another repo.
 3. **Duplicates.** A Flatpak plus a separate AppImage for Joplin or LosslessCut produces one row and two copies. Two distinct Mornye files, one non-executable, produce both `duplicate` and `broken`. An RPM owning `/opt/zoom/zoom` and a pipx tool linked from `~/.local/bin` each count once.
-4. **Identity.** A Krokiet binary alone satisfies the former Czkawka selection. Test Cargo alone, legacy GTK alone, both frontends, neither and an inaccessible data drive. Expect one row in each case. Keep the two JDKs distinct. Test `qalculate`, `ShellCheck`, Cargo's `bottom`, scoped npm names, normalized pipx names and exact Go paths. A packaged alternative cannot make a detection-only app installable.
+4. **Identity.** A Krokiet binary alone satisfies the former Czkawka selection. Test Cargo alone, legacy GTK alone, both frontends, neither and an inaccessible data drive. Expect one row in each case. Test `qalculate`, `ShellCheck`, Cargo's `bottom`, scoped npm names, normalized pipx names and exact Go paths. A packaged alternative cannot make a detection-only app installable.
 5. **Failures.** Simulate Poetry and tidal-dl launchers with missing Python interpreters, a dangling symlink, an inaccessible directory, a failed manager and an unmounted drive. Verify the distinction between broken, missing and unknown, including the two Joplin cases above. Exercise all four download formats without fetching anything.
 6. **Repeatability and safety.** Compare terminal and JSON results and all three exit codes. Run twice from different working directories with a temporary home, controlled tool paths and no network. Fail on unexpected writes, app launches or installer calls. Verify unchanged catalog, checkout and fixture contents.
+7. **JDK.** Test the development package from each official repository, an unrelated vendor and an unknown origin. A machine with only the runtime, GraalVM and JDK 11 reports `jdk-latest` missing after a successful RPM check. The two local JDKs remain detection-only.
 
 ## Boundaries
 
