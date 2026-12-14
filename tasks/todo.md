@@ -49,9 +49,9 @@ The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite
 
 **Dependencies** — 4. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [ ] Match exact installed package names. Compare required origins against the installed build only. Accept the corresponding RPM Fusion updates channel and distinguish free from nonfree.
-- [ ] Report alternative copies, unverified origins and unavailable inventories separately. A Foliate RPM alone is found with `different-source`.
-- [ ] **Verify** using `qalculate`, `ShellCheck`, stale origin records, a wrong repository, unknown required origin and an RPM plus a Flatpak. Confirm an unrelated failed query preserves known evidence.
+- [x] Match exact installed package names. Compare required origins against the installed build only. Accept the corresponding RPM Fusion updates channel and distinguish free from nonfree.
+- [x] Report alternative copies, unverified origins and unavailable inventories separately. A Foliate RPM alone is found with `different-source`.
+- [x] **Verify** using `qalculate`, `ShellCheck`, stale origin records, a wrong repository, unknown required origin and an RPM plus a Flatpak. Confirm an unrelated failed query preserves known evidence.
 
 ## Task 6. Check the Fedora JDK as one installation
 

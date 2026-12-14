@@ -5,15 +5,18 @@ def copy($source; $match):
 def unchecked($source; $reason):
   {source: $source, reason: $reason};
 
-def flatpak_inventory:
-  if . == null then {rows: [], error: "Flatpak inventory unavailable"}
+def inventory($name; valid):
+  if . == null then {rows: [], error: "\($name) inventory unavailable"}
   else
     split("\n") | map(split("\t")) as $rows
-    | ($rows | map(select(length == 2 and (.[0] | test("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){2,}$"))
-                          and (.[1] | test("^[A-Za-z0-9][A-Za-z0-9_.-]*$"))))) as $valid
+    | ($rows | map(select(length == 2 and valid))) as $valid
     | {rows: ($valid | unique)}
-    | if $valid != $rows then .error = "malformed Flatpak inventory" else . end
+    | if $valid != $rows then .error = "malformed \($name) inventory" else . end
   end;
+
+def flatpak_inventory:
+  inventory("Flatpak"; (.[0] | test("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){2,}$"))
+                   and (.[1] | test("^[A-Za-z0-9][A-Za-z0-9_.-]*$")));
 
 def flatpaks($inv; $preferred):
   ("system", "user") as $scope
@@ -25,10 +28,47 @@ def flatpaks($inv; $preferred):
       | ($expected + {remote: .[1]}) as $actual
       | copy($actual; if $actual == $preferred then "preferred" else "other" end));
 
+# Read only DNF5's generated NEVRA -> from_repo entries. An unfamiliar layout
+# leaves origins unknown without discarding the installed RPM inventory.
+def rpm_origins:
+  if . == null or (startswith("version = \"1.0\"\n\n[nevras]\n") | not) then {}
+  else [split("\n")[3:][]
+        | capture("^\"(?<key>[^\"\\\\]+)\" = \\{from_repo = \"(?<value>[A-Za-z0-9@_.:+-]+)\"\\}$")]
+       | from_entries end;
+
+def valid_rpm:
+  .[0] as $name
+  | ($name | test("^[A-Za-z0-9_.+-]+$")) and (.[1] | startswith($name + "-"))
+    and (.[1] | ltrimstr($name + "-") |
+      if $name == "gpg-pubkey" then test("^[a-f0-9]+-[a-f0-9]+$")
+      else test("^[^[:space:]-]+-[^[:space:]-]+\\.[A-Za-z0-9_]+$") end);
+
+def rpm_inventory:
+  (.origins | rpm_origins) as $origins
+  | .rpm | inventory("RPM"; valid_rpm)
+  | .rows |= map({package: .[0], build: .[1][(.[0]|length)+1:], repo: $origins[.[1]]});
+
+def repo_matches($required; $actual):
+  $required == null or $required == $actual or
+  (($required | IN("rpmfusion-free","rpmfusion-nonfree")) and $actual == $required + "-updates");
+
+def rpms($list; $preferred):
+  . as $expected
+  | (if $list.error then unchecked(.; $list.error) else empty end),
+    ($list.rows[] | select(.package == $expected.package)
+     | ({type:"dnf", package} + (if .repo then {repo} else {} end)) as $source
+     | if $expected.repo and .repo == null then
+         copy($source; "unverified"), unchecked($expected; "installed RPM origin unknown")
+       elif $expected == $preferred and repo_matches($expected.repo; .repo) then
+         copy($source; "preferred")
+       else copy($source; "other") end);
+
 def row($inv):
-  .preferred as $preferred
+  .id as $id
+  | .preferred as $preferred
   | [(.preferred, .fallbacks[]?, .alternatives[])
      | if .type == "flatpak" then flatpaks($inv; $preferred)
+       elif .type == "dnf" and $id != "jdk-latest" then rpms($inv.rpm; $preferred)
        else unchecked(.; "check not yet implemented") end] as $evidence
   | ($evidence | map(select(has("match"))) | unique
       | if $preferred.type == "file" then map(.match = "detection-only") else . end) as $copies
@@ -67,7 +107,8 @@ def terminal:
 
 .[0] as $catalog
 | (.[1:] | add // {}) as $raw
-| {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory)} as $inv
+| {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory),
+   rpm: ($raw | rpm_inventory)} as $inv
 | {apps: ($catalog.apps | map(row($inv)))}
 | (if $mode == "json" then . else terminal end),
   (if any(.apps[]; .unchecked != []) then "" | halt_error(1) else empty end)

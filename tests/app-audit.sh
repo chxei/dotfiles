@@ -101,4 +101,66 @@ audit 1 --json
 expect 'all(.apps[]; .status=="unknown" and (.unchecked|length)==2)'
 mv bin/disabled bin/flatpak
 
+# Only the installed NEVRA can identify a package's current repository.
+cat >bin/rpm <<'SH'
+#!/bin/bash
+echo "$*" >>calls
+[[ $1 == -qa && $2 == --qf && $3 == '%{NAME}\t%{NEVRA}\n' ]] || exit 2
+printf '%s' "$RPMS"
+exit "$RPM_EXIT"
+SH
+cat >bin/cat <<'SH'
+#!/bin/bash
+[[ $1 == /usr/lib/sysimage/libdnf5/nevras.toml ]] || exit 2
+printf 'version = "1.0"\n\n[nevras]\n%s\n' "$ORIGINS"
+exit "$ORIGIN_EXIT"
+SH
+chmod +x bin/rpm bin/cat
+export RPM_EXIT=0 ORIGIN_EXIT=0
+export RPMS=$'qalculate\tqalculate-1-2.x86_64\nShellCheck\tShellCheck-2-3.x86_64\nsteam\tsteam-5-1.i686\nfoliate\tfoliate-9-5.x86_64'
+# A real RPM inventory includes key records without an architecture suffix.
+RPMS+=$'\ngpg-pubkey\tgpg-pubkey-0123abcd-12345678'
+export ORIGINS='"qalculate-1-2.x86_64" = {from_repo = "updates"}
+"steam-5-1.i686" = {from_repo = "rpmfusion-nonfree-updates"}
+"steam-2-1.i686" = {from_repo = "rpmfusion-free"}'
+SYSTEM='' USER_APPS=''
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"qalc","name":"Calculator","default":true,
+   "preferred":{"type":"dnf","package":"qalculate"},"alternatives":[]},
+  {"id":"shellcheck","name":"ShellCheck","default":true,
+   "preferred":{"type":"dnf","package":"ShellCheck"},"alternatives":[]},
+  {"id":"steam","name":"Steam","default":true,
+   "preferred":{"type":"dnf","package":"steam","repo":"rpmfusion-nonfree"},"alternatives":[]},
+  {"id":"foliate","name":"Foliate","default":true,
+   "preferred":{"type":"flatpak","scope":"system","remote":"flathub","appId":"org.demo.Foliate"},
+   "alternatives":[{"type":"dnf","package":"foliate"}]}
+]}
+JSON
+audit 0 --json
+expect '.apps[0].copies[0].source.repo=="updates" and .apps[1].copies[0].match=="preferred"'
+expect '.apps[2] | .findings==[] and .copies[0].source.repo=="rpmfusion-nonfree-updates"'
+expect '.apps[3] | .status=="found" and .findings==["different-source"]'
+SYSTEM=$'org.demo.Foliate\tflathub'
+ORIGINS='"steam-5-1.i686" = {from_repo = "rpmfusion-free-updates"}'
+audit 0 --json
+expect '.apps[2].findings==["different-source"] and .apps[3].findings==["duplicate","different-source"]'
+ORIGINS='"steam-2-1.i686" = {from_repo = "rpmfusion-nonfree"}'
+audit 1 --json
+expect '.apps[2] | .status=="found" and .copies[0].match=="unverified" and (.unchecked|length)==1'
+ORIGIN_EXIT=1
+audit 1 --json
+expect '.apps[0].unchecked==[] and .apps[2].copies[0].match=="unverified"'
+ORIGIN_EXIT=0
+RPM_EXIT=1
+audit 1 --json
+expect '.apps[0].status=="unknown" and .apps[3].status=="found" and (.apps[3].copies|length)==1'
+RPM_EXIT=0
+RPMS='malformed'
+audit 1 --json
+expect '.apps[0] | .status=="unknown" and (.unchecked[0].reason|contains("malformed"))'
+RPMS=$'shellcheck\tshellcheck-1-1.x86_64\nqalculate-extra\tqalculate-extra-1-1.x86_64'
+audit 0 --json
+expect 'all(.apps[0:3][]; .status=="missing")'
+
 echo 'Audit checks passed'

@@ -41,6 +41,10 @@ collect() {
         probe system flatpak list --app --system --columns=application,origin || return 2
         probe user flatpak list --app --user --columns=application,origin || return 2
     fi
+    if [[ " $types " == *" dnf "* ]]; then
+        probe rpm rpm -qa --qf '%{NAME}\t%{NEVRA}\n' || return 2
+        probe origins cat /usr/lib/sysimage/libdnf5/nevras.toml || return 2
+    fi
 }
 
 collect | jq -rs --arg mode "$mode" -f scripts/app-audit.jq
