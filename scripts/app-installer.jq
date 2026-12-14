@@ -23,7 +23,7 @@ def proposal:
 def prerequisites:
   if .type == "dnf" then ($dnf_tools | split(" "))
   elif .type == "npm" then ["npm","realpath"]
-  elif .type == "pipx" then ($pipx_tools | split(" "))
+  elif .type | IN("pipx","go") then [.type] + ($bin_tools | split(" "))
   elif .type == "download" then
     ($download_tools | split(" ")) +
       (if .format == "rpm" then ($dnf_tools | split(" ")) + ["rpmkeys"]

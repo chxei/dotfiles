@@ -1674,4 +1674,117 @@ jq '.apps |= map(select(.id=="pipx"))' full.json >"$catalog"
 apply_check 0 '["pipx"]'
 [[ $(grep '^resolve' home/calls) == "$fedora_request pipx" ]] &&
     grep -q 'installed.*dnf pipx' out && ! grep -q '^pipx ' home/calls || fail 'pipx itself must use DNF'
+# Go writes only into private GOBIN. Read the embedded identity without
+# ever running the resulting tool, including when a different tool exists.
+mv bin/go audit-go
+cat >bin/go <<'SH'
+#!/bin/bash
+set -eu
+home=${0%/bin/go}/home
+echo "go $*" >>"$home/calls"
+package=$(<"$home/go-package")
+bin=$(<"$home/go-bin")
+mode=$(<"$home/go-mode")
+if [[ $# == 4 && $1 == version && $2 == -m && $3 == -json && $GOPROXY == off && $GOTOOLCHAIN == local ]]; then
+    [[ -f $4 ]] || exit 1
+    identity=''
+    while IFS= read -r line; do identity=$line; done <"$4"
+    if [[ $mode == changed && $4 == "$bin/tool" ]]; then identity=other.example/tool; fi
+    printf '{"Path":"%s"}\n' "$identity"
+    exit 0
+fi
+[[ $# == 2 && $1 == install && $2 == "$package@latest" && $GOTOOLCHAIN == local &&
+   $GOBIN == "$bin"/.app-installer.* && $(stat -c %a "$GOBIN") == 700 && $HOME == "$home" ]] ||
+    { echo "$*" >>"$home/unsafe"; exit 2; }
+case $mode in
+    fail) exit 1 ;;
+    cancel) exit 130 ;;
+    empty) exit 0 ;;
+    wrong) package=other.example/tool ;;
+    appeared) echo other.example/tool >"$home/competitor"; chmod +x "$home/competitor" ;;
+    occupied) echo competing >"$bin/tool" ;;
+    link) ln -s "$home/../bin/forbidden" "$GOBIN/tool"; exit 0 ;;
+esac
+cp "$home/../bin/forbidden" "$GOBIN/tool"
+echo "$package" >>"$GOBIN/tool"
+if [[ $mode == nonexec ]]; then chmod -x "$GOBIN/tool"; fi
+if [[ $mode == partial ]]; then exit 1; fi
+SH
+chmod +x bin/go
+go_fixture() {
+    local bin=$1 package=${2:-example.org/project/cmd/tool}
+    echo "$bin" >home/go-bin
+    echo "$package" >home/go-package
+    echo normal >home/go-mode
+    jq -n --arg package "$package" '{apps:[{id:"sample",name:"Renamed tool",default:true,
+        preferred:{type:"go",$package},fallbacks:[{type:"cargo",package:"first"}],
+        alternatives:[{type:"file",root:"home",path:"competitor"}]}]}' >"$catalog"
+}
+for location in explicit gopath default; do
+    case $location in
+        explicit) bin="$work/home/go tools"; manager_env=("GOBIN=$bin" "GOPATH=$work/home/ignored") ;;
+        gopath) bin="$work/home/first/bin"; manager_env=("GOPATH=$work/home/first:$work/home/second") ;;
+        default) bin="$work/home/go/bin"; manager_env=() ;;
+    esac
+    if [[ $location == gopath ]]; then go_fixture "$bin" example.org/tool/v2; else go_fixture "$bin"; fi
+    package=$(<home/go-package)
+    preview 0 '' --defaults
+    grep -Fq "would install · go install $package@latest" out && ! grep -q '^go install' home/calls ||
+        fail 'Go preview'
+    apply_check 0 '' --defaults
+    [[ -x $bin/tool && $(tail -n 1 "$bin/tool") == "$package" && $(grep '^go install' home/calls) == "go install $package@latest" ]] &&
+        grep -Fq "installed · found go $package [$bin/tool]" out || fail "Go verification: $location"
+    apply_check 0 '' --defaults
+    grep -q 'skip .*found go ' out && ! grep -Eq '^(go install|cargo )' home/calls || fail 'Go rerun'
+done
+for mode in lookalike dangling redirected wildcard unavailable fail cancel empty wrong nonexec link partial occupied race changed appeared; do
+    bin="$work/home/go-$mode"
+    manager_env=("GOBIN=$bin")
+    go_fixture "$bin"
+    case $mode in
+        lookalike)
+            mkdir "$bin"
+            echo other.example/tool >"$bin/tool"
+            chmod +x "$bin/tool" ;;
+        dangling) mkdir "$bin"; ln -s missing "$bin/tool" ;;
+        redirected) mkdir "$bin-real"; ln -s "$bin-real" "$bin" ;;
+        wildcard) go_fixture "$bin" example.org/project/tool... ;;
+        unavailable) mv bin/go absent-go ;;
+        race)
+            mv bin/ln actual-link
+            cat >bin/ln <<'SH'
+#!/bin/bash
+if [[ $1 == -T && ${!#} == */tool ]]; then echo competing >"${!#}"; fi
+exec "$HOME/../actual-link" "$@"
+SH
+            chmod +x bin/ln ;;
+    esac
+    echo "$mode" >home/go-mode
+    case $mode in
+        lookalike|dangling|redirected|wildcard|unavailable)
+            preview 1 '' --defaults
+            apply_check 1 '' --defaults
+            ! grep -Eq '^(go install|cargo )' home/calls || fail "Go transaction despite $mode"
+            case $mode in
+                lookalike)
+                    grep -q 'occupied Go destination' out && [[ $(<"$bin/tool") == other.example/tool ]] ||
+                        fail 'replaced unrelated executable' ;;
+                dangling) [[ $(readlink "$bin/tool") == missing ]] || fail 'replaced dangling Go link' ;;
+                unavailable) mv absent-go bin/go; [[ ! -e $bin ]] || fail 'bootstrapped Go' ;;
+            esac
+            continue ;;
+    esac
+    if [[ $mode == cancel ]]; then apply_check 2 '' --defaults; else apply_check 1 '' --defaults; fi
+    [[ $(grep -c '^go install ' home/calls) == 1 && -z $(find "$bin" -name '.app-installer.*' -print -quit) ]] &&
+        grep -q 'Renamed tool .*review' out && ! grep -q '^cargo ' home/calls || fail "Go retry or staging leak: $mode"
+    case $mode in
+        occupied|race)
+            [[ $(<"$bin/tool") == competing ]] || fail 'overwrote competing Go file'
+            if [[ $mode == race ]]; then mv actual-link bin/ln; fi ;;
+        changed) [[ -x $bin/tool ]] && grep -q 'cannot confirm installed Go executable' out || fail 'Go post-install audit' ;;
+        *) [[ ! -e $bin/tool && ! -L $bin/tool ]] || fail "published unsafe Go output: $mode" ;;
+    esac
+done
+apply_check 0 '' --defaults
+grep -q 'skip.*different-source' out && ! grep -q '^go install' home/calls || fail 'existing Go alternative'
 echo 'Installer checks passed'

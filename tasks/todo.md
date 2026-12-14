@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-npm and pipx verified offline · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+All managers implemented, final verification pending · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -198,10 +198,14 @@ The read-only workstation preview skipped Angular CLI and Codex CLI from npm and
 
 ## Task 15. Install Go tools
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `scripts/app-roots.sh`, `scripts/app-audit.sh`, `tests/app-installer.sh`.
 
-- [ ] Use `go install` with the full package path and `@latest`. Protect the audited output path and verify the embedded Go package path without launching the tool.
-- [ ] **Verify** explicit `GOBIN`, first `GOPATH` entry, a same-name executable from a different project, a dangling link and an occupied destination. A lookalike can block publication even if the app audits as missing.
+- [x] Use `go install` with the full package path and `@latest`. Protect the audited output path and verify the embedded Go package path without launching the tool.
+- [x] **Verify** explicit `GOBIN`, first `GOPATH` entry, a same-name executable from a different project, a dangling link and an occupied destination. A lookalike can block publication even if the app audits as missing.
+
+Go and pipx share private staging in the audited command directory. Go uses the local toolchain and a temporary `GOBIN`. After the build the installer checks for competing copies, reads the embedded package path with `go version -m -json`, publishes by hard link without replacement and checks the installed identity through the audit. The audit and installer agree on Go's executable name for paths ending in a major version such as `/v2`.
+
+All three suites, catalog validation, Bash syntax and whitespace checks passed. The simulated Go builds covered all three bin locations, wrong identities, failures, interruption, redirected paths, competing copies and a collision during publication. A rerun issued zero install requests. On the workstation the real Go probe identified `github.com/dim-an/cod` in `~/.local/bin/cod`. The preview skipped it. No tool was launched or installed.
 
 ## Task 16. Verify the complete installer offline
 

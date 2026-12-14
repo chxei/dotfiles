@@ -70,7 +70,7 @@ audit() {
 download_tools=(curl sha256sum realpath mktemp rm rmdir)
 publish_tools=(chmod ln)
 dnf_tools=(dnf5 sudo python3 rpm)
-pipx_tools=(pipx realpath mkdir mktemp stat ln rm rmdir)
+bin_tools=(realpath mkdir mktemp stat ln rm rmdir)
 blockers='{}'
 decisions() {
     local apps=$1 mode=$2
@@ -78,7 +78,7 @@ decisions() {
     printf '%s\n' "$report" |
         jq -crs --argjson selected "$apps" --argjson apply "$mode" \
             --arg download_tools "${download_tools[*]}" --arg publish_tools "${publish_tools[*]}" \
-            --arg dnf_tools "${dnf_tools[*]}" --arg pipx_tools "${pipx_tools[*]}" --argjson blockers "$blockers" \
+            --arg dnf_tools "${dnf_tools[*]}" --arg bin_tools "${bin_tools[*]}" --argjson blockers "$blockers" \
             -f scripts/app-installer.jq --args "$@"
 }
 
@@ -113,10 +113,18 @@ pipx_destination() {
         writable_directory "${venv%/*}" && writable_directory "$bin"
 }
 
+go_destination() {
+    local bin=$1 package=$2 target
+    # Go treats "..." anywhere in a path as a package pattern.
+    [[ $package != *...* ]] && writable_directory "$bin" || return 1
+    target=$bin/$(go_command "$package")
+    [[ ! -e $target && ! -L $target ]]
+}
+
 if (( ! apply )); then
     audit
     available=()
-    for tool in flatpak cargo go npm rpmkeys "${pipx_tools[@]}" "${dnf_tools[@]}" "${download_tools[@]}" "${publish_tools[@]}"; do
+    for tool in flatpak cargo go npm pipx rpmkeys "${bin_tools[@]}" "${dnf_tools[@]}" "${download_tools[@]}" "${publish_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
     npm_path=''
@@ -129,6 +137,7 @@ if (( ! apply )); then
             pipx)
                 venv=$(pipx_venv "$(pipx_home)" "$package") || fatal 'cannot locate pipx environment'
                 pipx_destination "$venv" "${PIPX_BIN_DIR:-${HOME:+$HOME/.local/bin}}" || reason='unsafe or occupied pipx destination' ;;
+            go) go_destination "$(go_bin)" "$package" || reason='unsafe or occupied Go destination' ;;
         esac
         if [[ $reason ]]; then
             blockers=$(jq -c --arg id "$id" --arg reason "$reason" '.[$id]=$reason' <<<"$blockers") ||
@@ -136,7 +145,7 @@ if (( ! apply )); then
         fi
     done < <(jq -r --argjson selected "$selected" '
         [.apps[] | select(.status=="missing") | .id] as $missing
-        | $selected[] | select((.preferred.type | IN("npm","pipx")) and (.id | IN($missing[])))
+        | $selected[] | select((.preferred.type | IN("npm","pipx","go")) and (.id | IN($missing[])))
         | [.id,.preferred.type,.preferred.package] | @tsv' <<<"$report")
     decisions "$selected" false "${available[@]}"
     case $? in
@@ -618,14 +627,14 @@ pipx_commands() {
     ' <<<"$evidence"
 }
 
-same_pipx_stage() {
+same_bin_stage() {
     [[ $bin -ef $pinned && $stage_name -ef $stage && $(realpath -e -- "$stage_name") == "$stage_name" ]]
 }
 
 publish_pipx() {
     local commands command target published=1
     commands=$(pipx_commands) || return 1
-    same_pipx_stage || return 1
+    same_bin_stage || return 1
     # Check the whole set before publishing any link. ln -T also refuses a
     # launcher that appeared between this check and publication.
     while IFS= read -r command; do
@@ -652,15 +661,50 @@ publish_pipx() {
     done <<<"$commands"
 }
 
-discard_pipx_stage() {
-    same_pipx_stage && rm -f -- "$stage"/* && same_pipx_stage && rmdir -- "$stage_name"
+discard_bin_stage() {
+    same_bin_stage && rm -f -- "$stage"/* && same_bin_stage && rmdir -- "$stage_name"
+}
+
+open_bin_stage() {
+    check_catalog
+    if ! mkdir -p -- "$bin" || ! exec {bin_fd}<"$bin"; then
+        printf '%s · blocked · cannot open command directory %s\n' "$label" "$bin"
+        return 1
+    fi
+    pinned=/proc/self/fd/$bin_fd
+    attempting=1
+    if ! stage_name=$(mktemp -d -- "$bin/.app-installer.XXXXXXXX"); then
+        exec {bin_fd}<&-
+        attempting=0
+        printf '%s · blocked · cannot stage commands in %s\n' "$label" "$bin"
+        return 1
+    fi
+    if [[ ! -d $stage_name || -L $stage_name ]] || ! exec {stage_fd}<"$stage_name"; then
+        fatal 'cannot open private command staging directory'
+    fi
+    stage=/proc/self/fd/$stage_fd
+    # Never arm cleanup on an occupied or redirected directory.
+    same_bin_stage && [[ -O $stage && $(stat -Lc %a -- "$stage") == 700 ]] &&
+        (shopt -s nullglob dotglob; set -- "$stage"/*; (( $# == 0 ))) ||
+        fatal 'unsafe command staging directory'
+    trap discard_bin_stage EXIT
+    check_catalog
+    (( ! cancelled )) || fatal 'cancelled'
+}
+
+close_bin_stage() {
+    discard_bin_stage || fatal 'cannot remove private command staging files'
+    trap - EXIT
+    exec {stage_fd}<&- {bin_fd}<&-
+    (( ! cancelled )) || fatal 'cancelled'
+    attempting=0
 }
 
 install_pipx() {
     local source=$1 root=$2 bin=${PIPX_BIN_DIR:-$HOME/.local/bin} package venv method
     local bin_fd pinned stage_name stage_fd stage status=0 verified=0
     local reason='cannot verify environment or commands'
-    require_tools "${pipx_tools[@]}" || return 1
+    require_tools pipx "${bin_tools[@]}" || return 1
     package=$(jq -er '.package' <<<"$source") || fatal 'invalid pipx package'
     venv=$(pipx_venv "$root" "$package") || fatal 'cannot locate pipx environment'
     method="pipx install $package"
@@ -668,43 +712,69 @@ install_pipx() {
         printf '%s · blocked · unsafe or occupied pipx destination %s · %s\n' "$label" "$venv" "$bin"
         return 1
     fi
-    check_catalog
-    if ! mkdir -p -- "$bin" || ! exec {bin_fd}<"$bin"; then
-        printf '%s · blocked · cannot open pipx command directory %s\n' "$label" "$bin"
-        return 1
-    fi
-    pinned=/proc/self/fd/$bin_fd
-    attempting=1
-    # pipx may replace dangling links. Direct only its launcher output to
-    # private staging and keep the venv at the exact root used by the audit.
-    if ! stage_name=$(mktemp -d -- "$bin/.app-installer.XXXXXXXX"); then
-        exec {bin_fd}<&-
-        attempting=0
-        printf '%s · blocked · cannot stage pipx commands\n' "$label"
-        return 1
-    fi
-    if [[ ! -d $stage_name || -L $stage_name ]] || ! exec {stage_fd}<"$stage_name"; then
-        fatal 'cannot open private pipx staging directory'
-    fi
-    stage=/proc/self/fd/$stage_fd
-    # Never arm cleanup on an occupied or redirected directory.
-    same_pipx_stage && [[ -O $stage && $(stat -Lc %a -- "$stage") == 700 ]] &&
-        (shopt -s nullglob dotglob; set -- "$stage"/*; (( $# == 0 ))) ||
-        fatal 'unsafe pipx staging directory'
-    trap discard_pipx_stage EXIT
-    (( ! cancelled )) || fatal 'cancelled'
+    # pipx may replace dangling links. Stage its launchers separately from
+    # the environment, which stays at the exact root used by the audit.
+    open_bin_stage || return 1
     printf '  Attempt · %s · %s\n' "$method" "$venv"
     PIPX_HOME=$root PIPX_BIN_DIR=$stage_name pipx install "$package" </dev/null >&2 || status=$?
     check_app
     (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
     if (( status == 0 )) && publish_pipx; then verified=1; fi
-    discard_pipx_stage || fatal 'cannot remove private pipx staging files'
-    trap - EXIT
-    exec {stage_fd}<&- {bin_fd}<&-
-    (( ! cancelled )) || fatal 'cancelled'
-    attempting=0
+    close_bin_stage
     if (( verified )); then
         printf '%s · installed · %s · launchers in %s\n' "$label" "$observation" "$bin"
+        return 0
+    fi
+    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
+    return 1
+}
+
+publish_go() {
+    local build linked=0
+    reason='installation evidence changed during build'
+    jq -e '.missing == true' <<<"$evidence" >/dev/null || return 1
+    reason='cannot verify staged Go executable'
+    [[ -f $stage/$command && ! -L $stage/$command && -x $stage/$command ]] &&
+        build=$(go_package "$stage/$command") && [[ $build == "$package" ]] || return 1
+    check_catalog
+    reason='unsafe or occupied Go destination'
+    same_bin_stage && go_destination "$bin" "$package" || return 1
+    (( ! cancelled )) || fatal 'cancelled'
+    # Go can overwrite an existing executable. Only publish the verified
+    # build with an atomic, no-replacement link in the audited directory.
+    ln -T -- "$stage/$command" "$pinned/$command" && linked=1
+    check_app
+    (( linked )) || return 1
+    reason='cannot confirm installed Go executable'
+    same_bin_stage && [[ $target -ef $stage/$command && ! -L $target ]] &&
+        jq -e --argjson source "$source" --arg target "$target" '
+            .copy.source == $source and (.copy.paths | index($target) != null)
+        ' <<<"$evidence" >/dev/null
+}
+
+install_go() {
+    local source=$1 package bin command target method reason='Go build failed'
+    local bin_fd pinned stage_name stage_fd stage status=0 verified=0
+    require_tools go "${bin_tools[@]}" || return 1
+    package=$(jq -er '.package' <<<"$source") || fatal 'invalid Go package'
+    bin=$(go_bin) || bin=''
+    command=$(go_command "$package") || fatal 'invalid Go executable name'
+    target=$bin/$command
+    method="go install $package@latest"
+    if ! go_destination "$bin" "$package"; then
+        printf '%s · blocked · unsafe or occupied Go destination %s\n' "$label" "$target"
+        return 1
+    fi
+    open_bin_stage || return 1
+    printf '  Attempt · %s → %s\n' "$method" "$target"
+    GOBIN=$stage_name GOENV=off GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
+        go install "$package@latest" </dev/null >&2 || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    if (( status == 0 )) && publish_go; then verified=1; fi
+    close_bin_stage
+    if (( verified )); then
+        printf '%s · installed · %s\n' "$label" "$observation"
         return 0
     fi
     printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
@@ -736,6 +806,7 @@ apply_app() {
         case $type in
             npm) install_npm "$source" "$manager_root"; result=$? ;;
             pipx) install_pipx "$source" "$manager_root"; result=$? ;;
+            go) install_go "$source"; result=$? ;;
             cargo) install_cargo "$source"; result=$? ;;
             dnf) install_dnf "$source"; result=$? ;;
             flatpak) install_flatpak "$source"; result=$? ;;

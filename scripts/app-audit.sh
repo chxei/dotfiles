@@ -86,19 +86,11 @@ rpm_owner() {
     fi
 }
 
-# Ask the local toolchain for embedded build info only. Without a user config
-# directory Go cannot create telemetry files or use the user's telemetry state.
-go_package() {
-    HOME= XDG_CONFIG_HOME= TEST_TELEMETRY_DIR= GOENV=off GOWORK=off GOFLAGS= \
-        GOTOOLCHAIN=local GOPROXY=off go version -m -json "$1" 2>/dev/null |
-        jq -esr 'select(length == 1) | .[0].Path | strings | select(test("^\\S+$"))' 2>/dev/null
-}
-
 collect_files() {
     local root relative path identity problem error check_rpm owner mounted='' data=/run/media/chxei/data
-    local check_go build gopath=${GOPATH:-${HOME:+$HOME/go}} gobin=${GOBIN:-}
+    local check_go build gobin
     local -A builds=()
-    if [[ ! $gobin && $gopath == /* ]]; then gobin=${gopath%%:*}/bin; fi
+    gobin=$(go_bin) || gobin=''
     jq -r '.apps[] | [.preferred, .fallbacks[]?, .alternatives[]]
         | any(.[]; .type=="dnf" or .format=="rpm") as $rpm
         | any(.[]; .type=="go") as $go
@@ -109,7 +101,7 @@ collect_files() {
         case $root in
             home) path=${HOME:-}/$relative ;;
             opt) path=/opt/$relative ;;
-            go) path=$gobin/${relative##*/} ;;
+            go) path=$gobin/$(go_command "$relative") ;;
             data-bin)
                 path=$data/bin/$relative
                 if [[ ! $mounted ]]; then

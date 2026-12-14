@@ -1,6 +1,6 @@
 # Fedora application installer implementation plan
 
-npm and pipx verified offline · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
+All managers implemented, final verification pending · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
 
 ## User flow
 
