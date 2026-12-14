@@ -23,7 +23,9 @@ def proposal:
 def prerequisites:
   if .type == "dnf" then ["dnf5"]
   elif .type == "download" then
-    ($download_tools | split(" ")) + (if .format == "rpm" then ["rpm","dnf5"] else [] end)
+    ($download_tools | split(" ")) +
+      (if .format == "archive" then ["python3"]
+       elif .format == "rpm" then ["rpm","dnf5"] else [] end)
   else [.type] end;
 
 def plan:

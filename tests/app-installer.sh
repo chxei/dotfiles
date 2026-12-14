@@ -11,7 +11,7 @@ fail() {
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work"/{bin,project/scripts,home}
-cp scripts/*.jq scripts/app-*.sh "$work/project/scripts/"
+cp scripts/*.jq scripts/app-*.sh scripts/extract-app.py "$work/project/scripts/"
 cp apps.json "$work/full.json"
 cd "$work"
 catalog=project/apps.json
@@ -715,4 +715,105 @@ cmp asset "$target" && [[ $(stat -c %a "$target") == 755 ]] &&
 no_stage
 apply_check 1 '' --defaults
 ! grep -q '^fetch' home/calls || fail 'existing AppImage fetched again'
+
+# Every archive has a valid outer digest. The installer must inspect even
+# siblings of the chosen executable without extracting or running them.
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"bundle","name":"Bundle","default":true,
+  "preferred":{"type":"download","provider":"github","format":"archive",
+      "asset":"app.tar.gz","repository":"test/other","root":"opt","path":"bin/app tool"},
+  "alternatives":[]}]}
+JSON
+mkdir -p opt/bin
+target='opt/bin/app tool'
+preview 1 '' --defaults
+grep -Eq 'blocked.*missing python3' out || fail 'missing archive tool'
+apply_check 1 '' --defaults
+! grep -q '^fetch' home/calls || fail 'missing archive tool triggered download'
+ln -s "$(command -v python3)" bin/archive-reader
+cat >bin/python3 <<'SH'
+#!/bin/bash
+echo extract >>"$HOME/calls"
+"$HOME/../bin/archive-reader" "$@" || exit 1
+if [[ -e $HOME/race ]]; then echo occupied >"$HOME/../opt/bin/app tool"; fi
+SH
+chmod +x bin/python3
+python3 -ISB - <<'PY'
+import io
+import stat
+import tarfile
+import zipfile
+from pathlib import Path
+
+payload = Path("bin/forbidden").read_bytes()
+for case, sibling, kind in [
+    ("good", "package/setup.sh", tarfile.REGTYPE),
+    ("missing", "package/other", tarfile.REGTYPE),
+    ("ambiguous", "second/app tool", tarfile.REGTYPE),
+    ("duplicate", "package/./app tool", tarfile.REGTYPE),
+    ("absolute", "/tmp/member", tarfile.REGTYPE),
+    ("traversal", "package/../file", tarfile.REGTYPE),
+    ("link", "package/file", tarfile.SYMTYPE),
+    ("hardlink", "package/file", tarfile.LNKTYPE),
+    ("pipe", "other", tarfile.FIFOTYPE),
+]:
+    with tarfile.open(case + ".tar.gz", "w:gz") as bundle:
+        if case != "missing":
+            executable = tarfile.TarInfo("package/app tool")
+            executable.size = len(payload)
+            bundle.addfile(executable, io.BytesIO(payload))
+        other = tarfile.TarInfo(sibling)
+        other.type = kind
+        if other.isreg():
+            other.size = len(payload)
+        else:
+            other.linkname = "package/app tool"
+        bundle.addfile(other, io.BytesIO(payload))
+for case in ["good", "link"]:
+    with zipfile.ZipFile(case + ".zip", "w") as bundle:
+        bundle.mkdir("package/")
+        bundle.writestr("package/app tool", payload)
+        if case == "link":
+            link = zipfile.ZipInfo("symlink")
+            link.external_attr = stat.S_IFLNK << 16
+            bundle.writestr(link, "package/app tool")
+PY
+cp good.tar.gz asset
+release_fixture app.tar.gz
+printf 'unexpected bytes' >>asset
+apply_check 1 '' --defaults
+[[ ! -e $target ]] && ! grep -q '^extract' home/calls || fail 'extracted unverified bytes'
+no_stage
+cp good.tar.gz asset
+: >home/race
+apply_check 1 '' --defaults
+[[ $(<"$target") == occupied ]] && grep -q 'evidence changed' out ||
+    fail 'destination appeared during extraction'
+no_stage
+mv "$target" saved-archive-race
+mv home/race saved-marker
+for archive in missing ambiguous duplicate absolute traversal link hardlink pipe; do
+    cp "$archive.tar.gz" asset
+    release_fixture app.tar.gz
+    apply_check 1 '' --defaults
+    grep -q 'SHA-256 verified' out && grep -q 'unsafe or invalid archive' out &&
+        [[ ! -e $target ]] || fail "accepted $archive archive"
+    no_stage
+done
+for archive in good.tar.gz link.zip good.zip; do
+    cp "$archive" asset
+    name=app.${archive#*.}
+    jq --arg name "$name" '.apps[0].preferred.asset=$name' "$catalog" >updated
+    mv updated "$catalog"
+    release_fixture "$name"
+    apply_check 1 '' --defaults
+    no_stage
+    if [[ $archive == link.zip ]]; then
+        [[ ! -e $target ]] && grep -q 'unsafe or invalid archive' out || fail 'ZIP symlink'
+        continue
+    fi
+    cmp bin/forbidden "$target" && [[ -x $target && ! -e opt/bin/setup.sh && ! -e opt/bin/package ]] &&
+        grep -q 'download origin unverified' out || fail "archive contents: $archive"
+    mv "$target" "saved-$archive"
+done
 echo 'Installer checks passed'

@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Verified downloads in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Verified downloads ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -64,7 +64,7 @@ All offline checks passed with a simulated Cargo manager in a private root conta
 - [x] Inspect the audit and transaction order. Demonstrate that a nonzero exit plus an empty audit cannot authorize the next method. Confirm a rerun skips existing copies.
 - [x] Review the Cargo results with the user before enabling verified downloads.
 
-**Current behavior.** Preview is still the default. With `--apply`, Cargo can install a missing crate in the selecting user's audited root. Other methods report a block. Krokiet's GitHub fallback cannot download anything yet. A competing apply run using the same home exits before probing.
+**Behavior at this checkpoint.** Cargo was the first enabled method. A competing apply run using the same home exited before probing. Tasks 6–7 add verified downloads.
 
 **Evidence for a retry.** Require Cargo exit 101, a numbered Rust compiler error and a single unsuccessful build completion in Cargo's JSON stream. Compare the installed executables and tracking files before and after the failure using file metadata and SHA-256. Require a complete post-attempt audit confirming absence, then check again before starting the next method. Inconclusive failures stay under review.
 
@@ -82,14 +82,21 @@ All three offline suites passed. After a simulated clean Cargo failure, Krokiet 
 
 ## Task 7. Publish one verified archive member
 
-**Dependencies** — 6. **Scope** — S. **Files** — `scripts/app-installer.sh`, `tests/app-installer.sh`.
+**Dependencies** — 6. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `scripts/extract-app.py`, `tests/app-installer.sh`.
 
-- [ ] Apply the same release and digest checks before inspecting an archive. Reject absolute and traversing paths, links, special files and ambiguous members. Extract in isolation and publish only the unique regular file matching the destination basename.
-- [ ] **Verify** a nested match, missing and repeated names, unsafe siblings, a setup script and a destination race. Compare final bytes with the extracted member and ensure no script ran and no other member was published.
+- [x] Apply the same release and digest checks before inspecting an archive. Reject absolute and traversing paths, links, special files and ambiguous members. Extract in isolation and publish only the unique regular file matching the destination basename.
+- [x] **Verify** a nested match, missing and repeated names, unsafe siblings, a setup script and a destination race. Compare final bytes with the extracted member and ensure no script ran and no other member was published.
 
 ### Review after Tasks 6–7
 
-- [ ] Inspect fixture request counts, checksums, final permissions and staging cleanup on success, failure and interruption. Compare a verified fallback with an unverified preferred download.
+- [x] Inspect fixture request counts, checksums, final permissions and staging cleanup on success, failure and interruption. Compare a verified fallback with an unverified preferred download.
+- [ ] Review the download and archive results with the user before starting DNF transactions.
+
+**Current behavior.** Preview is the default. With `--apply`, the installer can install Cargo crates and verified GitHub binaries, AppImages and archive members. Krokiet's binary is the only download in the approved catalog. The destination directory must already be writable and support hard links. RPM downloads remain blocked until Task 10.
+
+**Archive checks.** The archive reader uses Python 3's standard library, already included in [Fedora setup](../scripts/preSetup.sh). It inspects TAR and ZIP entries and streams one regular file into private staging. The offline tests confirmed the published bytes matched the selected member. Corrupt bytes never reached the extractor. Unsafe siblings, ambiguous names and a competing destination prevented publication.
+
+All three suites, both installer syntax checks and whitespace checks passed. Tests used the real audit, checksums and filesystem operations in temporary directories with simulated Cargo and HTTP responses. Live GitHub access, TLS negotiation and installation on the workstation were not exercised.
 
 ## Task 8. Restrict Fedora transactions
 

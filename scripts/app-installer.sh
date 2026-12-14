@@ -78,7 +78,7 @@ decisions() {
 if (( ! apply )); then
     audit
     available=()
-    for tool in dnf5 flatpak cargo go npm pipx rpm "${download_tools[@]}"; do
+    for tool in dnf5 flatpak cargo go npm pipx rpm python3 "${download_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
     decisions "$selected" false "${available[@]}"
@@ -222,11 +222,17 @@ safe_parent() {
 }
 
 discard_stage() {
-    rm -f -- "$stage/latest" "$stage/asset" &&
+    rm -f -- "$stage/latest" "$stage/asset" "$stage/member" &&
         [[ $stage_name -ef $stage && ! -L $stage_name ]] && rmdir -- "$stage_name"
 }
 
 publish_payload() {
+    if [[ $format == archive ]]; then
+        reason='unsafe or invalid archive'
+        payload=$stage/member
+        python3 -ISB scripts/extract-app.py "$stage/asset" "${target##*/}" "$payload" || return 1
+        digest=$(file_digest "$payload") || return 1
+    fi
     check_app
     reason='installation evidence changed during staging'
     jq -e '.missing == true' <<<"$evidence" >/dev/null || return 1
@@ -259,13 +265,15 @@ install_download() {
     local source=$1 info format repository asset root path parent target method
     local data=/run/media/chxei/data dir_fd pinned stage digest reason payload
     local tool stage_name stage_fd outcome=blocked
+    local -a tools=("${download_tools[@]}")
     info=$(jq -r '[.format,.repository,.asset,.root,.path] | @tsv' <<<"$source") || fatal 'invalid download'
     IFS=$'\t' read -r format repository asset root path <<<"$info"
     case $format in
         binary|appimage) ;;
+        archive) tools+=(python3) ;;
         *) printf '%s · blocked · %s download unavailable\n' "$label" "$format"; return 1 ;;
     esac
-    for tool in "${download_tools[@]}"; do
+    for tool in "${tools[@]}"; do
         if ! command -v "$tool" >/dev/null; then
             printf '%s · blocked · missing %s\n' "$label" "$tool"
             return 1
