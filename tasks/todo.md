@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Preview ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Apply in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -25,7 +25,7 @@ The catalog, audit and initial installer suites and both installer syntax checks
 ### Review after Tasks 1–2
 
 - [x] Compare the preview with the fixture and inspect call logs for zero changes. Confirm that no invocation accepts IDs as arguments or derives defaults from missing input.
-- [ ] Review the preview with the user before starting apply.
+- [x] Review the preview with the user before starting apply.
 
 All three offline suites, Bash syntax checks and whitespace checks passed on 14 December 2026. The 66-row fixture produced 58 found apps and eight missing defaults. Both previews had identical output and probe logs. The tests found no unexpected commands or changed inputs. Incomplete Flatpak identities, duplicate rows and changed catalog data all prevented an install proposal for the affected app.
 
@@ -35,9 +35,11 @@ Running `bash scripts/app-installer.sh --defaults` from the checkout, or using i
 
 **Dependencies** — 2. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
-- [ ] Hold an exclusive lock throughout apply. Check the original catalog around audits and before acting. Recheck each ID individually under the lock. Skip existing copies and block any method without a verified execution path.
-- [ ] Preserve one final outcome per selected ID on stdout, with diagnostics on stderr. Keep earlier results and mark remaining work on cancellation or fatal failure. Continue safe independent selections after a per-ID block.
-- [ ] **Verify** two competing processes, a copy appearing after preview, a changed fallback list, a cancelled run and a later fatal audit. Assert no stale decisions, no overlapping attempts and lock release on exit.
+- [x] Hold an exclusive lock throughout apply. Check the original catalog around audits and before acting. Recheck each ID individually under the lock. Skip existing copies and block any method without a verified execution path.
+- [x] Preserve one final outcome per selected ID on stdout, with diagnostics on stderr. Keep earlier results and mark remaining work on cancellation or fatal failure. Continue safe independent selections after a per-ID block.
+- [x] **Verify** two competing processes, a copy appearing after preview, a changed fallback list, a cancelled run and a later fatal audit. Assert no stale decisions, no overlapping attempts and lock release on exit.
+
+The offline suites and syntax checks passed. Two apply processes competed for the same home directory lock. The second stopped before probing, and a later run acquired the released lock. A changed fallback list, cancellation and a second audit failing after a skip all preserved the expected outcomes.
 
 ## Task 4. Verify a Cargo installation
 

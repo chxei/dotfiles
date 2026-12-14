@@ -95,7 +95,6 @@ done
 reject '' demo
 reject '' --defaults demo
 reject '' --apply demo
-reject '' --apply --defaults
 reject '' --other
 mv bin/jq bin/disabled
 reject '' --defaults
@@ -316,4 +315,74 @@ mv saved-data data
 preview 1 '["discord","qalc"]'
 grep -Eq 'discord\).*skip.*review.*unverified' out && grep -q 'installed RPM origin unknown' out &&
     grep -Eq 'qalc\).*would install' out || fail 'unverified RPM'
-echo 'Installer preview checks passed'
+
+# Use the real advisory lock with a private home and real, changing audit results.
+mv bin/flock disabled-flock
+ln -s "$(command -v flock)" bin/flock
+cp small.json "$catalog"
+SYSTEM='' USER_APPS=''
+preview 0 '' --defaults
+SYSTEM=$'org.demo.Test\tflathub'
+
+apply_selection() {
+    env -i PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+        bash -c 'echo $$ >"home/pid"; exec bash project/scripts/app-installer.sh --apply "$@"' bash "$@"
+}
+
+apply_check() {
+    local expected=$1 input=$2 actual=0
+    shift 2
+    : >home/calls
+    apply_selection "$@" <<<"$input" >out 2>err || actual=$?
+    [[ ! -e home/unsafe ]] || fail 'unexpected command during apply'
+    (( actual == expected )) || fail "apply expected $expected, got $actual"
+    if (( actual == 2 )); then [[ -s err ]] || fail 'missing fatal diagnostic'; fi
+}
+
+apply_check 0 '' --defaults
+grep -Eq '^Renamed .*skip.*org.demo.Test' out || fail 'stale preview'
+apply_check 1 '["krokiet","demo"]'
+grep -Eq '^Second .*blocked.*flatpak' out && grep -Eq '^Renamed .*skip' out &&
+    [[ $(grep -c 'list --app --system' home/calls) == 2 ]] || fail 'independent checks'
+
+mv project/scripts/app-audit.sh project/scripts/real-audit.sh
+cat >project/scripts/app-audit.sh <<'SH'
+echo audit >>"$HOME/calls"
+case $(<../mode) in
+    hold) echo ready >../ready; read -r -t 8 <../gate || exit 2 ;;
+    fatal) [[ ! -f ../once ]] || exit 2; : >../once ;;
+    cancel) kill -TERM "$(<"$HOME/pid")" ;;
+    change) printf '%s\n' "$(<../change)" >apps.json ;;
+esac
+exec bash scripts/real-audit.sh "$@"
+SH
+echo fatal >mode
+apply_check 2 '["demo","krokiet"]'
+grep -Eq '^Renamed .*skip' out && grep -Eq '^Second .*unprocessed' out ||
+    fail 'partial run summary'
+echo cancel >mode
+apply_check 2 '["demo","krokiet"]'
+[[ $(grep -c 'unprocessed' out) == 2 ]] && grep -q 'cancel' err || fail 'cancellation'
+echo change >mode
+jq '.apps[0].fallbacks = [{"type":"cargo","package":"new"}]' small.json >change
+apply_check 2 '' --defaults
+grep -q 'catalog changed' err || fail 'changed fallback'
+cp small.json "$catalog"
+echo hold >mode
+mkfifo gate
+exec 7<>gate
+apply_selection --defaults >held.out 2>held.err &
+first_run=$!
+for ((i=0; i<200; i++)); do
+    [[ ! -s ready ]] || break
+    sleep 0.02
+done
+[[ -s ready ]] || fail 'first run did not start'
+apply_check 2 '' --defaults
+[[ ! -s home/calls ]] && grep -q 'lock' err || fail 'overlapping audits'
+echo resume >&7
+wait "$first_run" || fail 'first run failed'
+exec 7>&-
+echo normal >mode
+apply_check 0 '' --defaults
+echo 'Installer selection and locking checks passed'

@@ -66,7 +66,7 @@ def decision($app):
   elif (.[0] | valid_row($app) | not) then {text:"review · inconsistent audit row", review:true}
   else .[0]
   | if .status == "missing" and .copies == [] and .findings == [] and .unchecked == [] then
-      $app | plan
+      {missing:true, text:"confirmed missing"}
     elif .copies != [] then
       (.status != "found" or (.copies | length) != 1 or .unchecked != [] or
        .findings - ["different-source"] != [] or
@@ -82,11 +82,14 @@ def decision($app):
 if length != 1 or (.[0].apps | type) != "array" then error("invalid audit report") end
 | .[0].apps as $rows
 | [$selected[] as $app
-   | [$rows[] | select(type == "object" and .id == $app.id)]
-   | decision($app)
-   | .text = "\($app.name) (\($app.id)) · \(.text)"]
-| (.[] | .text, ((.details[]?, .gaps[]?) | "  " + .)),
-  (if any(.[]; .proposed) then
-    "  Deferred to apply · remote availability, repository trust and release verification"
-   else empty end),
-  (if any(.[]; .review) then "" | halt_error(1) else empty end)
+   | [$rows[] | select(type == "object" and .id == $app.id)] | decision($app)
+   | if $apply then .
+     else (if .missing then $app | plan else . end)
+       | .text = "\($app.name) (\($app.id)) · \(.text)" end]
+| if $apply then .[0]
+  else (.[] | .text, ((.details[]?, .gaps[]?) | "  " + .)),
+    (if any(.[]; .proposed) then
+      "  Deferred to apply · remote availability, repository trust and release verification"
+     else empty end),
+    (if any(.[]; .review) then "" | halt_error(1) else empty end)
+  end
