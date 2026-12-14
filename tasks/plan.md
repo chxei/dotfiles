@@ -1,6 +1,6 @@
 # Fedora application restore menu implementation plan
 
-Draft for review · [Approved restore menu V1](../spec/SPEC-restore-menu.md) · [Checklist](todo.md) · [Reviewed installer V1](installer-v1/todo.md#final-review)
+Approved on 14 December 2026 · [Approved restore menu V1](../spec/SPEC-restore-menu.md) · [Checklist](todo.md) · [Reviewed installer V1](installer-v1/todo.md#final-review)
 
 ## User flow
 

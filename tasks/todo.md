@@ -1,6 +1,6 @@
 # Fedora application restore menu checklist
 
-Draft for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-restore-menu.md) · [Installer contract](../spec/SPEC-app-installer.md#commands-and-selection)
+Approved on 14 December 2026 · [Plan](plan.md) · [Approved specification](../spec/SPEC-restore-menu.md) · [Installer contract](../spec/SPEC-app-installer.md#commands-and-selection)
 
 Run the [offline checks](plan.md#verification) after each task. Record results at each checkpoint. Use a recording installer in an isolated project for every preview and apply.
 
@@ -8,9 +8,11 @@ Run the [offline checks](plan.md#verification) after each task. Record results a
 
 **Dependencies** — None. **Scope** — S. **Files** — `scripts/restore-menu.sh`, `tests/restore-menu.sh`.
 
-- [ ] Accept no arguments, require an interactive terminal, locate the project from any working directory and validate the full catalog. Show one keyboard-scrollable checklist with visible IDs, names, preferred types, Space instructions, **Preview** and **Cancel**.
-- [ ] Collect only distinct displayed IDs, order them by catalog and recheck the catalog before preview. Send one JSON array on stdin with no arguments. Show both installer streams, preserve exits 0 and 1 and stop on errors. Keep apply unavailable.
-- [ ] **Verify** the 66-record fixture gives 54 rows, 29 checked and 25 unchecked, with one Krokiet and zero detection-only rows. From another directory, test untouched defaults and only `["bottom","jdk-latest"]`. Reverse tag order, then reorder the catalog and rename apps using quotes, spaces, shell expressions and leading dashes. Expect literal labels and catalog order.
+- [x] Accept no arguments, require an interactive terminal, locate the project from any working directory and validate the full catalog. Show one keyboard-scrollable checklist with visible IDs, names, preferred types, Space instructions, **Preview** and **Cancel**.
+- [x] Collect only distinct displayed IDs, order them by catalog and recheck the catalog before preview. Send one JSON array on stdin with no arguments. Show both installer streams, preserve exits 0 and 1 and stop on errors. Keep apply unavailable.
+- [x] **Verify** the 66-record fixture gives 54 rows, 29 checked and 25 unchecked, with one Krokiet and zero detection-only rows. From another directory, test untouched defaults and only `["bottom","jdk-latest"]`. Reverse tag order, then reorder the catalog and rename apps using quotes, spaces, shell expressions and leading dashes. Expect literal labels and catalog order.
+
+**14 December 2026.** Both syntax checks, the offline menu suite and whitespace checks passed. The recorder received 29 default IDs with no arguments. Reversed input returned `["bottom","jdk-latest"]` in catalog order, and reversing the catalog reversed that result. A real 80×24 `dialog` session with the recorder showed the labels literally. Toggling the first row off sent 28 IDs. No live installer ran.
 
 ## Task 2. Handle invalid or cancelled input
 
