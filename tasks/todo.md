@@ -112,10 +112,14 @@ The parser also matched a real DNF5 plan for `micro` in a disposable install roo
 
 ## Task 9. Restrict third-party repositories
 
-**Dependencies** — 8. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 8. **Scope** — M. **Files** — `scripts/dnf-transaction.py`, `tests/app-installer.sh`.
 
-- [ ] Allow only the specified RPM Fusion family and its updates, the exact trusted vendor, or an explicitly approved and unambiguously mapped COPR project. No current app authorizes COPR. Narrow targets with `--from-repo` and dependencies with `--repo` to the permitted set plus Fedora and Updates.
-- [ ] **Verify** both Fusion families, cross-family rejection, exact vendor identities, disabled or substituted sources, `antigravity-rpm` with `gpgcheck=0`, unapproved COPR and a wrong post-install origin. Inspect every argument for separate transactions with no unrestricted retry.
+- [x] Allow only the specified RPM Fusion family and its updates, the exact trusted vendor, or an explicitly approved and unambiguously mapped COPR project. No current app authorizes COPR. Narrow targets with `--from-repo` and dependencies with `--repo` to the permitted set plus Fedora and Updates.
+- [x] **Verify** both Fusion families, cross-family rejection, exact vendor identities, disabled or substituted sources, `antigravity-rpm` with `gpgcheck=0`, unapproved COPR and a wrong post-install origin. Inspect every argument for separate transactions with no unrestricted retry.
+
+All offline checks passed. Each third-party fixture used a separate restricted transaction. The target was confined to one vendor or a single RPM Fusion family. A dependency from another family blocked approval. All four vendor endpoints were tested with simulated signing enforcement. Unapproved projects never reached DNF.
+
+On this workstation the effective configuration matched both Fedora channels, both RPM Fusion pairs and the Charm, Code and OpenAI endpoints. `antigravity-rpm` failed the signature policy and remains unchanged. A cached, unprivileged DNF5 plan for `pipewire-codec-aptx` selected `rpmfusion-free-updates` in a temporary install root. Closed input declined it.
 
 ## Task 10. Install a verified local RPM
 

@@ -7,9 +7,19 @@ import subprocess
 import sys
 
 FEDORA = ("fedora", "updates")
-ENDPOINTS = {
+METALINKS = {
     "fedora": "https://mirrors.fedoraproject.org/metalink?repo=fedora-45&arch=x86_64",
     "updates": "https://mirrors.fedoraproject.org/metalink?repo=updates-released-f45&arch=x86_64",
+    "rpmfusion-free": "https://mirrors.rpmfusion.org/metalink?repo=free-fedora-45&arch=x86_64",
+    "rpmfusion-free-updates": "https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-45&arch=x86_64",
+    "rpmfusion-nonfree": "https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-45&arch=x86_64",
+    "rpmfusion-nonfree-updates": "https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-updates-released-45&arch=x86_64",
+}
+VENDORS = {
+    "charm": "https://repo.charm.sh/yum/",
+    "code": "https://packages.microsoft.com/yumrepos/vscode",
+    "openai-chatgpt": "https://persistent.oaistatic.com/codex-app-prod/linux/rpm/x86_64",
+    "antigravity-rpm": "https://us-central1-yum.pkg.dev/projects/antigravity-auto-updater-dev/antigravity-rpm",
 }
 
 
@@ -42,7 +52,8 @@ def check_repos(repos):
         cfg = configs.get(repo, {})
         require(all(cfg.get(key) == "1" for key in ("enabled", "sslverify", "pkg_gpgcheck", "gpgcheck")),
                 f"{repo} unavailable, disabled or unverified")
-        require(cfg.get("metalink") == ENDPOINTS[repo] and cfg.get("baseurl") == cfg.get("mirrorlist") == "",
+        require(cfg.get("metalink") == METALINKS.get(repo, "") and
+                cfg.get("baseurl") == VENDORS.get(repo, "") and cfg.get("mirrorlist") == "",
                 f"unexpected source for {repo}")
 
 
@@ -79,8 +90,17 @@ def check_plan(output, package, targets, repos):
 
 def transaction(source):
     package = source["package"]
-    require(source.get("repo", "fedora") == "fedora", "repository not supported")
-    repos = targets = FEDORA
+    repo = source.get("repo", "fedora")
+    if repo == "fedora":
+        targets = FEDORA
+    elif repo in ("rpmfusion-free", "rpmfusion-nonfree"):
+        targets = (repo, repo + "-updates")
+    elif repo in VENDORS:
+        targets = (repo,)
+    else:
+        # No COPR project has an approved project-to-repository mapping.
+        raise ValueError(f"unapproved repository {repo}")
+    repos = FEDORA if targets == FEDORA else FEDORA + targets
     check_repos(repos)
     command = [
         "sudo", "LC_ALL=C", "DNF5_FORCE_INTERACTIVE=1", "DNF5_FORCE_COLUMNS=512",
@@ -88,8 +108,11 @@ def transaction(source):
         "--setopt=color=never", "--setopt=assumeyes=0", "--setopt=defaultyes=0",
         "--setopt=tsflags=", "--setopt=*.gpgkey=", "--setopt=*.auto_import_local_keys=0",
         "--setopt=*.pkg_gpgcheck=1", "--setopt=*.sslverify=1", "--setopt=*.skip_if_unavailable=0",
-        "install", "--no-allow-downgrade", "--", package,
+        "install", "--no-allow-downgrade",
     ]
+    if targets != repos:
+        command.append("--from-repo=" + ",".join(targets))
+    command.extend(["--", package])
     confirm(command, package, targets, repos)
 
 

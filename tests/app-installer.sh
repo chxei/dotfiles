@@ -835,6 +835,10 @@ echo "config $*" >>"$HOME/calls"
 [[ $* == '--no-plugins --cacheonly --dump-repo-config='* ]] ||
     { echo "$*" >>"$HOME/unsafe"; exit 2; }
 cat "$HOME/config"
+IFS=, read -ra requested <<<"${3#*=}"
+for repo in "${requested[@]}"; do
+    if [[ -f $HOME/$repo.config ]]; then cat "$HOME/$repo.config"; fi
+done
 SH
 cat >bin/sudo <<'SH'
 #!/bin/bash
@@ -844,6 +848,11 @@ echo "resolve $*" >>"$HOME/calls"
     { echo "$*" >>"$HOME/unsafe"; exit 2; }
 package=${!#}
 repo=$(<"$HOME/repo")
+if [[ $repo == auto ]]; then
+    for arg in "$@"; do
+        if [[ $arg == --from-repo=* ]]; then repo=${arg#*=}; repo=${repo%%,*}; fi
+    done
+fi
 mode=$(<"$HOME/transaction")
 dependency=updates
 case $mode in
@@ -851,6 +860,8 @@ case $mode in
     wrongcase) package=${package,,} ;;
     outside) repo=outside ;;
     dependency) dependency=outside ;;
+    cross-family) dependency=rpmfusion-nonfree ;;
+    same-family) dependency=rpmfusion-free ;;
     appeared) printf 'ShellCheck\tShellCheck-1-2.x86_64\n' >>"$HOME/../rpms" ;;
     changed) : >"$HOME/config" ;;
     cancel) kill -TERM "$(<"$HOME/pid")" ;;
@@ -957,4 +968,72 @@ for mode in failed empty wrong-origin wrong-build; do
     [[ $(grep '^commit' home/calls) == 'commit ShellCheck' ]] &&
         grep -Eq 'shellcheck\).*review' out || fail "unverified transaction $mode"
 done
+reset_rpms
+jq '.apps |= map(select(.id | IN("pipewire-codec-aptx","discord","glow","vscode","antigravity","chatgpt")))' full.json >"$catalog"
+for family in free nonfree; do
+    repo_config "rpmfusion-$family" "https://mirrors.rpmfusion.org/metalink?repo=$family-fedora-45&arch=x86_64" >"home/rpmfusion-$family.config"
+    repo_config "rpmfusion-$family-updates" "https://mirrors.rpmfusion.org/metalink?repo=$family-fedora-updates-released-45&arch=x86_64" >"home/rpmfusion-$family-updates.config"
+done
+repo_config charm '' 'https://repo.charm.sh/yum/' >home/charm.config
+repo_config code '' 'https://packages.microsoft.com/yumrepos/vscode' >home/code.config
+repo_config openai-chatgpt '' 'https://persistent.oaistatic.com/codex-app-prod/linux/rpm/x86_64' >home/openai-chatgpt.config
+repo_config antigravity-rpm '' 'https://us-central1-yum.pkg.dev/projects/antigravity-auto-updater-dev/antigravity-rpm' >home/antigravity-rpm.config
+restricted_request() {
+    echo "$dnf_request --repo=fedora,updates,$1 $options install --no-allow-downgrade --from-repo=$1 -- $2"
+}
+free=rpmfusion-free,rpmfusion-free-updates
+nonfree=rpmfusion-nonfree,rpmfusion-nonfree-updates
+echo auto >home/repo
+apply_check 0 '["pipewire-codec-aptx","discord","glow","vscode","chatgpt","antigravity"]'
+{
+    restricted_request "$free" pipewire-codec-aptx
+    restricted_request "$nonfree" discord
+    restricted_request charm glow
+    restricted_request code code
+    restricted_request openai-chatgpt chatgpt
+    restricted_request antigravity-rpm antigravity
+} >requests
+diff -u requests <(grep '^resolve' home/calls) || fail 'repository selection or dependency scope'
+[[ $(grep -c '^commit' home/calls) == 6 ]] || fail 'separate transactions'
+reset_rpms
+echo rpmfusion-free-updates >home/repo
+echo same-family >home/transaction
+apply_check 0 '["pipewire-codec-aptx"]'
+grep -q 'installed.*rpmfusion-free-updates' out || fail 'matching free updates'
+echo rpmfusion-nonfree-updates >home/repo
+echo normal >home/transaction
+apply_check 0 '["discord"]'
+grep -q 'installed.*rpmfusion-nonfree-updates' out || fail 'matching nonfree updates'
+reset_rpms
+for repo in rpmfusion-nonfree rpmfusion-nonfree-updates updates; do
+    echo "$repo" >home/repo
+    apply_check 1 '["pipewire-codec-aptx"]'
+    [[ $(grep '^resolve' home/calls) == "$(restricted_request "$free" pipewire-codec-aptx)" ]] &&
+        ! grep -q '^commit' home/calls || fail "wrong Fusion target $repo"
+done
+echo rpmfusion-free >home/repo
+echo cross-family >home/transaction
+apply_check 1 '["pipewire-codec-aptx"]'
+! grep -q '^commit' home/calls || fail 'cross-family dependency'
+echo normal >home/transaction
+echo charm >home/repo
+apply_check 1 '["vscode"]'
+! grep -q '^commit' home/calls || fail 'vendor substitution'
+echo code >home/repo
+echo wrong-origin >home/transaction
+apply_check 1 '["vscode"]'
+grep -Eq 'review.*outside' out && [[ $(grep -c '^resolve' home/calls) == 1 ]] ||
+    fail 'post-install vendor mismatch'
+reset_rpms
+sed -i 's/^gpgcheck = 1/gpgcheck = 0/' home/antigravity-rpm.config
+sed -i 's/microsoft.com/fake.invalid/' home/code.config
+sed -i 's/enabled = 1/enabled = 0/' home/charm.config
+sed -i 's/nonfree-fedora/free-fedora/' home/rpmfusion-nonfree.config
+sed -i 's|^baseurl = $|baseurl = https://fake.invalid|' home/rpmfusion-free-updates.config
+apply_check 1 '["antigravity","vscode","glow","discord","pipewire-codec-aptx"]'
+[[ $(grep -c 'blocked' out) == 5 ]] && ! grep -q '^resolve' home/calls || fail 'unsafe third-party repo'
+jq '.apps |= [.[0]] | .apps[0].preferred.repo="someone/project"' "$catalog" >updated
+mv updated "$catalog"
+apply_check 1 '' --defaults
+! grep -Eq '^(config|resolve|commit)' home/calls && grep -q 'blocked' out || fail 'unapproved COPR'
 echo 'Installer checks passed'
