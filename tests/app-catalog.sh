@@ -201,13 +201,13 @@ done
 desktop_apps='authenticator beekeeper-studio cpu-x datagrip flatsweep
 freefilesync gear-lever gpu-screen-recorder hardware-probe helium intellij-idea
 losslesscut mornye opera postman protonup-qt rapidraw stremio-service
-tagger thorium ungoogled-chromium warehouse z-library zoom'
+tagger thorium ungoogled-chromium warehouse z-library'
 developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
 graalvm jdk-11 jdk-latest pipx vscode zoxide'
 jq -e --arg ids "$desktop_apps $developer_apps" '
   ([.apps[] | select(.default == false) | .id] | sort) == ([$ids | scan("\\S+")] | sort)
   and ([.apps[] | select(.default == false and .preferred.type != "file")] | length == 25)
-  and ([.apps[] | select(.preferred.type == "file")] | length == 13)
+  and ([.apps[] | select(.preferred.type == "file")] | length == 12)
 ' apps.json >/dev/null || fail "unexpected optional inventory"
 
 jq -e '
@@ -220,7 +220,7 @@ jq -e '
     and any($apps.losslesscut.alternatives[]; .path == "appimages/losslesscut.appimage")
     and $apps.helium.preferred.type == "file"
     and $apps.mornye.preferred.type == "file"
-    and all("freefilesync","postman","zoom","ungoogled-chromium","datagrip","intellij-idea";
+    and all("freefilesync","postman","ungoogled-chromium","datagrip","intellij-idea";
       $apps[.].preferred.type == "file")
     and all(.apps[] | .preferred | select(.type == "flatpak");
       .scope == "system" and .remote == "flathub")

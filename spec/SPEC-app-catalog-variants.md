@@ -71,7 +71,7 @@ The catalog checks cover source roles, ID resolution and inventory. The future i
 1. Exactly one default replaces the former two records. Selecting either or both IDs yields one Krokiet choice. The replacement preserves unrelated IDs, defaults and sources.
 2. The offline catalog checks cover valid ordered fallbacks, malformed sources, duplicate targets and attempts to turn detection-only entries into installable apps. Records without `fallbacks` retain their existing behavior.
 3. The [audit handoff](SPEC-app-audit.md#one-installation-per-app) applies to every variant. The future installer skips existing copies, stops at the first success and advances only after a confirmed clean failure. A legacy Czkawka installation requires migration review.
-4. The current inventory has **67 apps** with **29 defaults** (15 DNF, 12 system Flathub, 2 Cargo), **25 opt-ins** and **13 detection-only** entries. Only `jdk-latest` is installable among the JDKs.
+4. The current inventory has **66 apps** with **29 defaults** (15 DNF, 12 system Flathub, 2 Cargo), **25 opt-ins** and **12 detection-only** entries. Only `jdk-latest` is installable among the JDKs.
 5. The inventory test confirms that `jdk-latest` selects `java-latest-openjdk-jmods` from Fedora without fallbacks. Validation, auditing and installation follow the same rules for every DNF entry.
 
 ## Boundaries

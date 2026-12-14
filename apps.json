@@ -530,16 +530,6 @@
       ]
     },
     {
-      "id": "zoom",
-      "name": "Zoom",
-      "default": false,
-      "preferred": { "type": "file", "root": "opt", "path": "zoom/zoom" },
-      "alternatives": [
-        { "type": "flatpak", "appId": "us.zoom.Zoom", "remote": "flathub", "scope": "system" },
-        { "type": "dnf", "package": "zoom" }
-      ]
-    },
-    {
       "id": "zoxide",
       "name": "zoxide",
       "default": false,

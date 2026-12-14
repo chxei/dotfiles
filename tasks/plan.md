@@ -6,13 +6,13 @@ Implementation in progress · Based on the [approved catalog changes](../spec/SP
 
 On Fedora 45 KDE, run one read-only command to see which apps are missing, installed through another source, duplicated or visibly broken. The same observations feed a terminal report and a JSON report for the future installer. Complete the catalog changes before building the audit.
 
-The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/todo.md) document the original catalog. At revision `5bf96db`, its offline checks passed with 29 defaults, 26 opt-ins and 14 detection-only entries. The revised catalog has 67 apps after the two optional CLI tools were removed. Check membership by ID.
+The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/todo.md) document the original catalog. At revision `5bf96db`, its offline checks passed with 29 defaults, 26 opt-ins and 14 detection-only entries. The revised catalog has 66 apps after removing two optional CLI tools and one detection-only app. Check membership by ID.
 
 | Change | Expected result |
 |---|---|
 | Replace the Czkawka default and separate Krokiet file record | One Krokiet default with Cargo first, the latest stable GitHub binary as the only fallback and the old GTK Flatpak for detection. |
 | Add Fedora OpenJDK with JMODs | One opt-in for `java-latest-openjdk-jmods`. DNF resolves the dependencies. GraalVM and JDK 11 stay detection-only. |
-| Preserve the remaining entries | 29 defaults (15 DNF, 12 system Flathub, 2 Cargo), 25 opt-ins and 13 detection-only entries. |
+| Preserve the remaining entries | 29 defaults (15 DNF, 12 system Flathub, 2 Cargo), 25 opt-ins and 12 detection-only entries. |
 
 ## Design
 
@@ -30,7 +30,7 @@ The [checklist](todo.md) contains acceptance criteria, files and verification fo
 | [1–3](todo.md#task-1-validate-approved-fallbacks) | Validate fallbacks, replace the GTK default, add Fedora OpenJDK with JMODs. | Compare the exact changes with the original inventory. |
 | [4–6](todo.md#task-4-report-flatpak-installations) | Produce both reports for Flatpaks and RPMs. | Compare complete, incomplete and fatal runs. Check package names and repository origins. |
 | [7–8](todo.md#task-7-check-local-files-and-download-targets) | Detect standalone files, download targets, Cargo and Go tools. | Inspect duplicate handling, missing mounts and Krokiet migration evidence. |
-| [9–10](todo.md#task-9-recognize-npm-and-pipx-installations) | Cover npm and pipx, then verify the full inventory offline. | Review all 67 rows, repeatability and the installer handoff. |
+| [9–10](todo.md#task-9-recognize-npm-and-pipx-installations) | Cover npm and pipx, then verify the full inventory offline. | Review all 66 rows, repeatability and the installer handoff. |
 
 Tasks 2 and 3 share catalog and test files. Apply them in order. After Task 4, RPM and file fixtures can be prepared independently. Integrate the probes in checklist order because they share report logic and tests. Task 10 depends on all previous tasks.
 

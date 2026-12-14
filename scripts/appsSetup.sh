@@ -38,11 +38,6 @@ installZsh(){
     echo export ERRFILE="$XDG_CACHE_HOME/X11/xsession-errors" | sudo tee -a /etc/zshenv;
 }
 
-installZoom(){
-    sudo rpm --import https://zoom.us/linux/download/pubkey;
-    sudo dnf install https://zoom.us/client/latest/zoom_x86_64.rpm -y;
-}
-
 installVscode(){
     sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc;
     sudo sh -c 'echo -e "[code]\nname=Visual Studio Code\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\nenabled=1\ngpgcheck=1\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc" > /etc/yum.repos.d/vscode.repo';

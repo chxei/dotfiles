@@ -27,7 +27,7 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 
 - [x] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora without fallbacks. Keep GraalVM and JDK 11 detection-only.
 - [x] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
-- [x] **Verify** that validation is independent of app IDs, reordered data passes and the exact inventory has 29 defaults, 25 opt-ins and 13 detection-only entries.
+- [x] **Verify** that validation is independent of app IDs, reordered data passes and the exact inventory has 29 defaults, 25 opt-ins and 12 detection-only entries.
 
 ### Review after Tasks 1–3
 
@@ -74,7 +74,7 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 
 - [x] Inspect only declared targets under `home`, `opt` and `data-bin`. Check the mount first. Distinguish a missing path, inaccessible parent, dangling link, non-executable file and missing absolute interpreter.
 - [x] Handle archive, binary, AppImage and RPM targets without fetching anything. Merge hard links, symlinks and files owned by the same installation. Keep distinct files even if identical in content.
-- [x] **Verify** both unmounted Joplin cases, a separate LosslessCut AppImage, two Mornye files with different permissions and an RPM owning the Zoom executable. Assert the expected combinations of findings.
+- [x] **Verify** both unmounted Joplin cases, a separate LosslessCut AppImage, two Mornye files with different permissions and an RPM owning its executable under `/opt`. Assert the expected combinations of findings.
 
 ## Task 8. Identify Cargo and Go tools
 
@@ -91,11 +91,11 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 
 On 14 December 2026 both suites and Bash syntax checks passed. The fixtures detected no app launches or changes to scripts, inventories or application files. Before the optional CLI cleanup, the live terminal and JSON reports agreed on all 69 rows from outside the checkout. They found 59 apps, confirmed 8 missing defaults and left Angular CLI and Codex CLI unknown. Both exited 1 because npm and pipx checks were pending.
 
-The audit found one standalone Krokiet binary and no legacy GTK Flatpak. Joplin, ADB, LosslessCut and Mornye each have two copies. One Mornye file lacks execute permission. Zoom's RPM and executable count once. Go build metadata identifies the local `cod` executable by its full package path.
+The audit found one standalone Krokiet binary and no legacy GTK Flatpak. Joplin, ADB, LosslessCut and Mornye each have two copies. One Mornye file lacks execute permission. Go build metadata identifies the local `cod` executable by its full package path.
 
 The Cargo probe uses `.crates2.json` under `CARGO_INSTALL_ROOT`, `CARGO_HOME` or `~/.cargo`. An absent root is empty. An existing root without readable, valid records is unchecked. The Go probe uses `go version -m -json` on catalog paths and candidates under `GOBIN` or the first `GOPATH` entry's `bin` directory, which defaults to `~/go/bin`.
 
-After removing two optional CLI tools, all 67 remaining records matched their previous contents. Both suites passed. The audit found 57 apps, confirmed 8 missing defaults and left only the two npm entries unchecked.
+After removing two optional CLI tools and one detection-only app, all 66 remaining records matched their previous contents. Both suites passed. The audit found 56 apps, confirmed 8 missing defaults and left only the two npm entries unchecked.
 
 ## Task 9. Recognize npm and pipx installations
 

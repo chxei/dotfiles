@@ -11,7 +11,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/project/scripts" "$work/bin" "$work/home"
 cp scripts/validate-apps.jq scripts/app-audit.{sh,jq} "$work/project/scripts/"
-jq 'INDEX(.apps[]; .id) as $apps | {apps: [$apps.cod, $apps.krokiet, $apps.zoom]}' apps.json >"$work/local.json"
+jq 'INDEX(.apps[]; .id) as $apps | {apps: [$apps.cod, $apps.krokiet]}' apps.json >"$work/local.json"
 for tool in bash jq dirname; do
     ln -s "$(command -v "$tool")" "$work/bin/$tool"
 done
@@ -196,7 +196,7 @@ expect 'all(.apps[]; .status=="missing")'
 
 # Redirect only the disposable checkout's fixed roots to the fixture trees.
 sed -i "s|/run/media/chxei/data|$work/data|g; s|/opt/|$work/opt/|g" project/scripts/app-audit.sh
-mkdir -p data/bin opt/zoom "$HOME/locked"
+mkdir -p data/bin opt/viewer "$HOME/locked"
 for tool in stat realpath; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
@@ -269,17 +269,18 @@ expect '.apps[0].status=="missing"'
 
 # A package record and the executable it owns describe a single installation.
 cat >"$catalog" <<'JSON'
-{"apps":[{"id":"zoom","name":"Zoom","default":false,
-  "preferred":{"type":"file","root":"opt","path":"zoom/zoom"},
-  "alternatives":[{"type":"dnf","package":"zoom"}]}]}
+{"apps":[{"id":"viewer","name":"Viewer","default":false,
+  "preferred":{"type":"file","root":"opt","path":"viewer/viewer"},
+  "alternatives":[{"type":"dnf","package":"viewer"}]}]}
 JSON
-cp data/bin/mornye opt/zoom/zoom
-RPMS=$'zoom\tzoom-1-1.x86_64'
-ORIGINS='"zoom-1-1.x86_64" = {from_repo = "@commandline"}'
-export OWNER=zoom
+cp "$catalog" viewer.json
+cp data/bin/mornye opt/viewer/viewer
+RPMS=$'viewer\tviewer-1-1.x86_64'
+ORIGINS='"viewer-1-1.x86_64" = {from_repo = "@commandline"}'
+export OWNER=viewer
 audit 0 --json
-expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source.package=="zoom"
-    and .copies[0].match=="detection-only" and (.copies[0].paths[0]|endswith("/opt/zoom/zoom"))'
+expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source.package=="viewer"
+    and .copies[0].match=="detection-only" and (.copies[0].paths[0]|endswith("/opt/viewer/viewer"))'
 OWNER=unknown
 audit 1 --json
 expect '.apps[0] | .findings==[] and .status=="found" and (.unchecked[0].reason|contains("ownership"))'
@@ -291,7 +292,7 @@ expect '.apps[0].findings==["duplicate"]'
 cat >"$catalog" <<'JSON'
 {"apps":[{"id":"rpm","name":"RPM","default":false,"alternatives":[],
   "preferred":{"type":"download","format":"rpm","provider":"github","repository":"test/rpm",
-               "asset":"app.rpm","package":"zoom"}}]}
+               "asset":"app.rpm","package":"viewer"}}]}
 JSON
 audit 1 --json
 expect '.apps[0] | .status=="found" and .copies[0].source.type=="dnf"
@@ -456,11 +457,11 @@ fixture_state() {
     find project home opt data -printf '%p %m %y %T@ %s %l\n' | sort
     find project home opt data -type f -exec sha256sum {} + | sort
 }
-cp local.json "$catalog"
+jq -s '{apps: map(.apps) | add}' local.json viewer.json >"$catalog"
 SYSTEM=''
 echo '{"installs":{"krokiet 1.0.0 (registry+demo)":{"bins":["krokiet"]}}}' >"$crates"
-RPMS=$'zoom\tzoom-1-1.x86_64'
-OWNER=zoom
+RPMS=$'viewer\tviewer-1-1.x86_64'
+OWNER=viewer
 before=$(fixture_state)
 audit 0 --json
 expect '[.apps[].copies|length]==[1,2,1]'
