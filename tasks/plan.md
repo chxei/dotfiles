@@ -1,6 +1,6 @@
 # Fedora application restore menu implementation plan
 
-Approved on 14 December 2026 · [Restore menu ready for final review](todo.md#final-review) · [Approved restore menu V1](../spec/SPEC-restore-menu.md) · [Reviewed installer V1](installer-v1/todo.md#final-review)
+Plan approved on 14 December 2026 · [Restore menu V1 complete and approved](todo.md#final-review) · [Approved specification](../spec/SPEC-restore-menu.md) · [Reviewed installer V1](installer-v1/todo.md#final-review)
 
 ## User flow
 

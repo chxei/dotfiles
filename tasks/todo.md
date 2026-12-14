@@ -54,6 +54,6 @@ Real `dialog` 1.3-20250116 at 80×24 with a recording installer confirmed that C
 ### Final review
 
 - [x] Record the offline results, the keyboard checks and the limits of simulated installation.
-- [ ] Review the completed restore menu with the user.
+- [x] The user approved Restore Menu V1 as complete on 14 December 2026.
 
 **14 December 2026.** The [offline suite](../tests/restore-menu.sh), both Bash syntax checks and `git diff --check` passed. All five acceptance groups passed against the recording installer. Diagnostics remained separate, project checksums stayed unchanged and no selections were saved. No forbidden commands ran. Live inventory checks, authentication, downloads and installations were outside this menu test.
