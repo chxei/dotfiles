@@ -73,8 +73,8 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 **Dependencies** — 4, 5. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
 - [x] Inspect only declared targets under `home`, `opt` and `data-bin`. Check the mount first. Distinguish a missing path, inaccessible parent, dangling link, non-executable file and missing absolute interpreter.
-- [ ] Handle archive, binary, AppImage and RPM targets without fetching anything. Merge hard links, symlinks and files owned by the same installation. Keep distinct files even if identical in content.
-- [ ] **Verify** both unmounted Joplin cases, a separate LosslessCut AppImage, two Mornye files with different permissions and an RPM owning the Zoom executable. Assert the expected combinations of findings.
+- [x] Handle archive, binary, AppImage and RPM targets without fetching anything. Merge hard links, symlinks and files owned by the same installation. Keep distinct files even if identical in content.
+- [x] **Verify** both unmounted Joplin cases, a separate LosslessCut AppImage, two Mornye files with different permissions and an RPM owning the Zoom executable. Assert the expected combinations of findings.
 
 ## Task 8. Identify Cargo and Go tools
 

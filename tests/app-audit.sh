@@ -284,4 +284,43 @@ OWNER=none
 audit 0 --json
 expect '.apps[0].findings==["duplicate"]'
 
+# Download checks use only local evidence, including RPM-only catalogs.
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"rpm","name":"RPM","default":false,"alternatives":[],
+  "preferred":{"type":"download","format":"rpm","provider":"github","repository":"test/rpm",
+               "asset":"app.rpm","package":"zoom"}}]}
+JSON
+audit 1 --json
+expect '.apps[0] | .status=="found" and .copies[0].source.type=="dnf"
+    and .copies[0].match=="unverified" and (.unchecked[0].reason|contains("download"))'
+RPMS=''
+audit 0 --json
+expect '.apps[0].status=="missing"'
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"losslesscut","name":"LosslessCut","default":false,
+   "preferred":{"type":"flatpak","appId":"no.mifi.losslesscut","scope":"system","remote":"flathub"},
+   "alternatives":[{"type":"download","format":"appimage","provider":"github","repository":"test/cut",
+     "asset":"cut.AppImage","root":"data-bin","path":"cut.AppImage"}]},
+  {"id":"archive","name":"Archive","default":true,"alternatives":[],
+   "preferred":{"type":"download","format":"archive","provider":"github","repository":"test/archive",
+     "asset":"app.tar.gz","root":"home","path":"app/bin/tool"}},
+  {"id":"binary","name":"Binary","default":true,"alternatives":[],
+   "preferred":{"type":"dnf","package":"demo"},
+   "fallbacks":[{"type":"download","format":"binary","provider":"github","repository":"test/binary",
+     "asset":"demo","root":"data-bin","path":"demo"}]}
+]}
+JSON
+SYSTEM=$'no.mifi.losslesscut\tflathub'
+cp data/bin/mornye data/bin/cut.AppImage
+cp data/bin/mornye data/bin/demo
+mkdir -p "$HOME/app/bin"
+audit 0 --json
+expect '.apps[0].findings==["duplicate","different-source"] and .apps[1].status=="missing"'
+expect '.apps[2] | .findings==["different-source"] and .copies[0].source=={type:"file",root:"data-bin",path:"demo"}'
+cp data/bin/mornye "$HOME/app/bin/tool"
+audit 1 --json
+expect '.apps[1] | .status=="found" and .copies[0].match=="unverified" and (.unchecked|length)==1'
+[[ ! -e "$HOME/launched" ]] || fail 'executed a download'
+
 echo 'Audit checks passed'

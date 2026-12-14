@@ -72,7 +72,7 @@ def files($inv):
   | (if $file == null then unchecked(.; "file inventory unavailable")
      elif $file.error != "" then unchecked(.; $file.error) else empty end),
     (if $file and ($file.identity != "" or $file.problem != "") then
-       copy(.; "other")
+       copy({type:"file",root,path}; "other")
        | .paths = [$file.path]
        | .owner = $file.owner
        | .identity = ($file.identity | select(length > 0) // null)
@@ -95,13 +95,19 @@ def merge_copies:
           else . end)
   | group_by(.source) | map(if .[0].reason then .[] else combine_paths end);
 
+def observe($inv; $preferred):
+  . as $expected
+  | (if .type == "flatpak" then flatpaks($inv; $preferred)
+     elif .type == "dnf" or .format == "rpm" then rpms($inv.rpm; $preferred)
+     elif .root then files($inv)
+     else unchecked(.; "check not yet implemented") end)
+  | if .match and $expected.type == "download" and $expected == $preferred then
+      (.match = "unverified"), unchecked($expected; "download origin unverified")
+    else . end;
+
 def row($inv):
   .preferred as $preferred
-  | [(.preferred, .fallbacks[]?, .alternatives[])
-     | if .type == "flatpak" then flatpaks($inv; $preferred)
-       elif .type == "dnf" then rpms($inv.rpm; $preferred)
-       elif .type == "file" then files($inv)
-       else unchecked(.; "check not yet implemented") end] as $evidence
+  | [(.preferred, .fallbacks[]?, .alternatives[]) | observe($inv; $preferred)] as $evidence
   | ($evidence | map(select(has("match"))) | merge_copies) as $merged
   | ($merged | map(select(has("match")))
       | if $preferred.type == "file" then map(.match = "detection-only") else . end) as $copies

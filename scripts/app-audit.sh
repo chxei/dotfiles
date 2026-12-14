@@ -21,7 +21,8 @@ catalog=$(jq -c . apps.json) || fatal 'cannot read apps.json'
 printf '%s\n' "$catalog" | jq -se -f scripts/validate-apps.jq >/dev/null ||
     fatal 'invalid catalog'
 types=$(printf '%s\n' "$catalog" | jq -r '
-  [.apps[] | (.preferred, .fallbacks[]?, .alternatives[]) | .type] | unique | join(" ")
+  [.apps[] | (.preferred, .fallbacks[]?, .alternatives[])
+    | if .root then "file" elif .format=="rpm" then "dnf" else .type end] | unique | join(" ")
 ') || fatal 'cannot read sources'
 
 # Keep empty output distinct from a failed command, including partial output.
@@ -85,8 +86,8 @@ rpm_owner() {
 collect_files() {
     local root relative path identity problem error check_rpm owner mounted='' data=/run/media/chxei/data
     jq -r '.apps[] | [.preferred, .fallbacks[]?, .alternatives[]]
-        | any(.[]; .type=="dnf") as $rpm
-        | .[] | select(.type=="file") | [.root,.path,$rpm] | @tsv' <<<"$catalog" |
+        | any(.[]; .type=="dnf" or .format=="rpm") as $rpm
+        | .[] | select(.root) | [.root,.path,$rpm] | @tsv' <<<"$catalog" |
     while IFS=$'\t' read -r root relative check_rpm; do
         case $root in
             home) path=${HOME:-}/$relative ;;
