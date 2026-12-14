@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-All managers implemented, final verification pending · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Installer ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Tested versions](../TESTED-VERSIONS.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -209,12 +209,19 @@ All three suites, catalog validation, Bash syntax and whitespace checks passed. 
 
 ## Task 16. Verify the complete installer offline
 
-**Dependencies** — 1–15. **Scope** — S. **Files** — `tests/app-installer.sh`, `TESTED-VERSIONS.md`.
+**Dependencies** — 1–15. **Scope** — S. **Files** — `scripts/app-installer.sh`, `tests/app-installer.sh`, `TESTED-VERSIONS.md`.
 
-- [ ] Check all [seven acceptance groups](../spec/SPEC-app-installer.md#testing-strategy-and-success-criteria) with the complete inventory, reordered records and a renamed sample. Confirm 29 defaults, 25 opt-ins and 12 detection-only records. Keep all decisions independent of names, positions and saved state.
-- [ ] **Verify** exact stdout outcomes, stderr diagnostics, exits 0, 1 and 2, call counts and order. Compare fixture contents and Git status before and after the suite. Confirm no real network, elevation, application launch, setup script or host change.
-- [ ] Create `TESTED-VERSIONS.md` in the repository root. Record the exact versions of Bash, jq, Cargo, Go and every other dependency used by the installer and audit, along with the checks that passed for each version. Mark tools exercised only through simulations as unverified.
+- [x] Check all [seven acceptance groups](../spec/SPEC-app-installer.md#testing-strategy-and-success-criteria) with the complete inventory, reordered records and a renamed sample. Confirm 29 defaults, 25 opt-ins and 12 detection-only records. Keep all decisions independent of names, positions and saved state.
+- [x] **Verify** exact stdout outcomes, stderr diagnostics, exits 0, 1 and 2, call counts and order. Compare fixture contents and Git status before and after the suite. Confirm no real network, elevation, application launch, setup script or host change.
+- [x] Create [TESTED-VERSIONS.md](../TESTED-VERSIONS.md) in the repository root. Record the exact versions of Bash, jq, Cargo, Go and every other dependency used by the installer and audit, along with the checks that passed for each version. Mark tools exercised only through simulations as unverified.
 
 ### Final review
 
-- [ ] Record the full suite results and any limits of simulated transactions. Review with the user before moving on to the [restore menu](../spec/capability-map.md).
+- [x] Record the full suite results and any limits of simulated transactions.
+- [ ] Review the installer with the user before moving on to the [restore menu](../spec/capability-map.md).
+
+**14 December 2026.** Catalog validation, the catalog, audit and installer suites, Bash syntax checks and `git diff --check` passed. The tests left Git status and input checksums unchanged. Reversing the catalog and renaming Qalculate preserved the input order of all 54 installable IDs. Preview proposed eight and skipped 46. Including detection-only IDs stopped the entire selection before probing.
+
+The simulated defaults run verified eight new installations and skipped 21. A second run skipped all 29. A separate run skipped every one of the 25 opt-ins. Neither repeat pass issued a transaction or changed the inventories. A regression test caught a download staging directory replaced with a symlink before opening. Downloads, Go and pipx now verify private staging before enabling writes or cleanup. The replacement test preserved unrelated files and issued zero requests.
+
+The workstation audit reported 58 found and eight missing across 66 entries, with no unchecked rows. The preview matched the fixture's eight proposals. Cache-only DNF checks still blocked `antigravity-rpm`. Live installs, registry and release requests, privilege escalation and successful RPM signature verification remain untested. No restore menu or setup script ran.

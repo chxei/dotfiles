@@ -67,7 +67,7 @@ audit() {
     check_catalog
 }
 
-download_tools=(curl sha256sum realpath mktemp rm rmdir)
+download_tools=(curl sha256sum realpath mktemp stat rm rmdir)
 publish_tools=(chmod ln)
 dnf_tools=(dnf5 sudo python3 rpm)
 bin_tools=(realpath mkdir mktemp stat ln rm rmdir)
@@ -287,6 +287,19 @@ safe_parent() {
     [[ -d $parent && -w $parent && -x $parent && $(realpath -e -- "$parent") == "$parent" ]]
 }
 
+# Pin only an empty, private directory created under the intended parent.
+# No writer or cleanup trap may run until the opened directory is verified.
+pin_private_stage() {
+    if [[ $stage_name != "$1"/.app-installer.???????? || ! -d $stage_name || -L $stage_name ]] ||
+        ! exec {stage_fd}<"$stage_name"; then
+        fatal 'cannot open private staging directory'
+    fi
+    stage=/proc/self/fd/$stage_fd
+    [[ $stage_name -ef $stage && ! -L $stage_name && -O $stage && $(stat -Lc %a -- "$stage") == 700 ]] &&
+        (shopt -s nullglob dotglob; set -- "$stage"/*; (( $# == 0 ))) ||
+        fatal 'unsafe staging directory'
+}
+
 discard_stage() {
     rm -f -- "$stage/latest" "$stage/asset" "$stage/member" &&
         [[ $stage_name -ef $stage && ! -L $stage_name ]] && rmdir -- "$stage_name"
@@ -376,12 +389,9 @@ install_download() {
         printf '%s · blocked · cannot stage at %s\n' "$label" "$parent"
         return 1
     fi
-    if ! exec {stage_fd}<"$stage_name"; then
-        rmdir -- "$stage_name"
-        fatal 'cannot open private staging directory'
-    fi
-    stage=/proc/self/fd/$stage_fd
+    pin_private_stage "$pinned"
     trap discard_stage EXIT
+    (( ! cancelled )) || fatal 'download interrupted'
     printf '  Attempt · %s → %s\n' "$method" "$target"
     payload=$stage/asset
     if ! fetch_asset; then
@@ -679,14 +689,8 @@ open_bin_stage() {
         printf '%s · blocked · cannot stage commands in %s\n' "$label" "$bin"
         return 1
     fi
-    if [[ ! -d $stage_name || -L $stage_name ]] || ! exec {stage_fd}<"$stage_name"; then
-        fatal 'cannot open private command staging directory'
-    fi
-    stage=/proc/self/fd/$stage_fd
-    # Never arm cleanup on an occupied or redirected directory.
-    same_bin_stage && [[ -O $stage && $(stat -Lc %a -- "$stage") == 700 ]] &&
-        (shopt -s nullglob dotglob; set -- "$stage"/*; (( $# == 0 ))) ||
-        fatal 'unsafe command staging directory'
+    pin_private_stage "$bin"
+    same_bin_stage || fatal 'command staging directory changed'
     trap discard_bin_stage EXIT
     check_catalog
     (( ! cancelled )) || fatal 'cancelled'

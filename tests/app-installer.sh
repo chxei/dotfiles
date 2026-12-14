@@ -1671,8 +1671,8 @@ apply_check 1 '' --defaults
     fail 'pipx publication race or partial retry'
 mv real-link bin/ln
 
-# If the new stage is redirected before it is opened, neither pipx nor
-# cleanup may touch the directory at the other end of the link.
+# If the new stage is redirected before it is opened, neither the installer
+# nor cleanup may touch the directory at the other end of the link.
 location="$work/home/pipx-swapped-stage"
 manager_env=("PIPX_HOME=$location/work" "PIPX_BIN_DIR=$location/bin")
 pipx_fixture "$location/work" "$location/bin"
@@ -1689,8 +1689,18 @@ echo "$dir"
 SH
 chmod +x bin/mktemp
 apply_check 2 '' --defaults
-[[ -f home/unrelated/keep && $(<home/unrelated/keep) == protected && ! -e $venv ]] &&
+grep -q 'private staging directory' err &&
+    [[ -f home/unrelated/keep && $(<home/unrelated/keep) == protected && ! -e $venv ]] &&
     ! grep -Eq '^(pipx |cargo )' home/calls || fail 'used redirected pipx stage'
+
+jq '.apps[] |= (del(.fallbacks) | .alternatives = [])' appimage.json >"$catalog"
+mkdir -p home/tools
+echo test/other >repository
+echo protected >home/unrelated/latest
+apply_check 2 '' --defaults
+grep -q 'private staging directory' err &&
+    [[ -f home/unrelated/latest && $(<home/unrelated/latest) == protected && ! -e home/tools/demo.AppImage ]] &&
+    ! grep -q '^fetch ' home/calls || fail 'used redirected download stage'
 mv real-mktemp bin/mktemp
 
 # The manager is itself an ordinary DNF selection in the approved catalog.
@@ -1700,6 +1710,7 @@ jq '.apps |= map(select(.id=="pipx"))' full.json >"$catalog"
 apply_check 0 '["pipx"]'
 [[ $(grep '^resolve' home/calls) == "$fedora_request pipx" ]] &&
     grep -q 'installed.*dnf pipx' out && ! grep -q '^pipx ' home/calls || fail 'pipx itself must use DNF'
+
 # Go writes only into private GOBIN. Read the embedded identity without
 # ever running the resulting tool, including when a different tool exists.
 mv bin/go audit-go

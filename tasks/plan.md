@@ -1,12 +1,12 @@
 # Fedora application installer implementation plan
 
-All managers implemented, final verification pending · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
+Installer ready for review · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Tested versions](../TESTED-VERSIONS.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
 
 ## User flow
 
 On Fedora 45 KDE, preview the missing defaults offline with `bash scripts/app-installer.sh --defaults`. Adding `--apply` requests installation and starts a fresh check. Without `--defaults`, read exactly one JSON array from standard input. An empty array selects nothing. Never take IDs as arguments.
 
-The first review will show what would happen to the 29 defaults. The [audit fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) should produce eight proposed installs and 21 skips. These counts describe one workstation at one point in time. They belong only in tests.
+The [audit fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) produces eight proposed installs and 21 skips for the 29 defaults. These counts describe one workstation at one point in time. They belong only in tests.
 
 ## Design
 
@@ -57,6 +57,8 @@ Run these checks after each implementation increment. No build step is required.
 jq -e -s -f scripts/validate-apps.jq apps.json
 bash tests/app-catalog.sh
 bash tests/app-audit.sh
+bash -n scripts/app-audit.sh
+bash -n scripts/app-roots.sh
 bash -n scripts/app-installer.sh
 bash -n tests/app-installer.sh
 bash tests/app-installer.sh
