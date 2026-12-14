@@ -1,131 +1,107 @@
-# App catalog V1 checklist
+# Fedora application audit checklist
 
-Follow the [implementation plan](plan.md) and [catalog spec](../spec/SPEC-app-catalog.md). Run the [standard checks](plan.md#verification-during-implementation) after each task. Use temporary fixtures as an ordinary user and leave the legacy scripts untouched.
+Awaiting plan review · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
-## Task 1. List Foliate and Joplin
+Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
-Start with the two agreed Flathub migrations. Exercise the entire path from JSON input to a list of default IDs and source types.
+## Task 1. Validate approved fallbacks
 
-- **Dependencies** — None. **Scope** — M, three files.
-- **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
+**Dependencies** — None. **Scope** — S. **Files** — `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
 
-**Acceptance**
+- [ ] Accept an omitted, empty or ordered `fallbacks` array. Keep the existing meaning of `alternatives` and preserve source order.
+- [ ] Reuse source validation and reject duplicate targets across all roles and apps, including an RPM or file also named by a download.
+- [ ] Reject malformed arrays, invalid sources, file fallbacks and nonempty fallbacks on detection-only apps. Identify the offending record.
+- [ ] **Verify** with `bash tests/app-catalog.sh` using unchanged V1 data, two ordered fallback choices, malformed downloads and cross-role collisions.
 
-- [x] One UTF-8 JSON object holds an ordered `apps` array. Each entry has a unique lowercase kebab-case ID, nonblank name, boolean default, one preferred source and an alternatives array.
-- [x] Foliate and Joplin use system Flathub with exact IDs `com.github.johnfactotum.Foliate` and `net.cozic.joplin_desktop`. Their RPMs and the Joplin AppImage path remain detection evidence. No entry requires `taw/joplin`.
-- [x] Validate DNF, Flatpak and file fields. Reject empty or multiple documents, unknown fields or types, missing fields, duplicate IDs or source identities, unsafe package arguments and executable hooks. Invalid input exits nonzero with a location and reason on stderr.
+## Task 2. Replace the Czkawka default with Krokiet
 
-**Verification**
+**Dependencies** — 1. **Scope** — M. **Files** — `apps.json`, `scripts/resolve-app-ids.jq`, `tests/app-catalog.sh`.
 
-- [x] Run `bash tests/app-catalog.sh` with valid, malformed and reordered inputs. Check that the same ID maps to the same source after reordering.
-- [x] Inspect the default listing. Each app appears once even with multiple alternatives.
+- [ ] Make `krokiet` the single default for both old IDs. Resolve `czkawka` before deduplicating selected IDs in the small jq filter. Preserve unrelated choices.
+- [ ] Use the Cargo crate `krokiet` with the [approved 12.0.2 binary](../spec/SPEC-app-catalog-variants.md#krokiet-replaces-czkawka) as its only fallback. Record the existing target once. Keep the GTK Flatpak solely in `alternatives`.
+- [ ] **Verify** that either ID or both together yield one Krokiet selection. Assert the exact digest, path, source roles and 29 default IDs in the catalog suite. At this point expect 68 total rows.
 
-## Task 2. Validate downloads and COPR
+## Task 3. Add Fedora OpenJDK with JMODs
 
-Use test fixtures to exercise download and repository rules without trusting an actual third-party project or fetching files.
+**Dependencies** — 1, after 2 for the final inventory. **Scope** — M. **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`, `spec/SPEC-app-catalog.md`, `spec/SPEC-app-catalog-variants.md`.
 
-- **Dependencies** — Task 1. **Scope** — S, two files.
-- **Files** — `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
+- [ ] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora. Reject a different package, source or nonempty fallback list. Keep GraalVM and JDK 11 detection-only.
+- [ ] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
+- [ ] **Verify** in the catalog suite that altered JDK sources fail, reordered data passes and the exact inventory has 29 defaults, 27 opt-ins and 13 detection-only entries.
 
-**Acceptance**
+### Review after Tasks 1–3
 
-- [x] Accept a pinned HTTPS download with a 64-digit hexadecimal SHA-256 digest and a supported format. Require an RPM package name or a relative executable path under `home`, `data-bin` or `opt`, as applicable.
-- [x] Explicit AppImage URLs or target paths require `format` set to `appimage`, regardless of extension case. A COPR reference uses the DNF repository field. Both are tier 6 candidates, with no automatic selection or repository changes.
-- [x] Reject unpinned or non-HTTPS downloads, invalid digests, absolute or parent-traversing paths, unknown roots and file-only defaults. Apply the same path rules to file alternatives.
+- [ ] Run the catalog checks twice. Compare `git diff 5bf96db -- apps.json` with the two approved inventory changes and verify the 15 DNF, 12 system Flathub and 2 Cargo defaults.
+- [ ] Review Krokiet, JDK and fallback policy with the user before starting the audit. No installer or menu changes.
 
-**Verification**
+## Task 4. Report Flatpak installations
 
-- [x] Run `bash tests/app-catalog.sh` with archive, binary, RPM, AppImage and COPR fixtures. Check negative cases including a mixed-case AppImage disguised as a binary.
-- [x] Check that invalid fixtures fail for the intended field and valid fixtures require no network or package commands.
+**Dependencies** — 1–3. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-## Checkpoint after Tasks 1–2
+- [ ] Resolve inputs relative to the script and validate before probing. On invalid input, invalid arguments or missing core tools, exit 2 with a useful diagnostic on stderr and no usable report.
+- [ ] Check exact application IDs, scope and origin in both Flatpak inventories. Ignore runtimes. Distinguish empty results from failed or malformed inventories.
+- [ ] Produce terminal and `--json` output from one result in catalog order. Use the [approved fields](../spec/SPEC-app-audit.md#json-contract-for-scripts) and group summaries. Report unimplemented checks as unchecked.
+- [ ] **Verify** with `bash tests/app-audit.sh` against a small catalog from a different working directory. Cover preferred, user-only, wrong remote, both scopes, absent and failed probes. Assert exits 0, 1 and 2 and no probes after validation failure.
 
-- [x] Run the standard checks and review the two sample records and error messages.
-- [x] The user kept all 29 defaults and selected Cargo for Bottom.
+## Task 5. Match installed RPMs to their sources
 
-## Task 3. Preserve the baseline apps
+**Dependencies** — 4. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-Map the active entries from `apps.sh` at revision `6b8191e` to stable catalog IDs. Store the expected identities in the tests independently of the data being checked.
+- [ ] Match exact installed package names. Compare required origins against the installed build only. Accept the corresponding RPM Fusion updates channel and distinguish free from nonfree.
+- [ ] Report alternative copies, unverified origins and unavailable inventories separately. A Foliate RPM alone is found with `different-source`.
+- [ ] **Verify** using `qalculate`, `ShellCheck`, stale origin records, a wrong repository, unknown required origin and an RPM plus a Flatpak. Confirm an unrelated failed query preserves known evidence.
 
-- **Dependencies** — Tasks 1–2 and the baseline review. **Scope** — M, three files.
-- **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
+## Task 6. Check the Fedora JDK as one installation
 
-**Acceptance**
+**Dependencies** — 3, 5. **Scope** — S. **Files** — `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [x] All 29 baseline identities are represented once. Default flags match the review outcome. Exclude commented and previously removed apps.
-- [x] Preserve the 11 original Flatpak IDs on system Flathub plus Foliate and Joplin. Use `qalculate` for `qalc` and retain the Fedora KeePassXC source while the saved launcher requires it.
-- [x] Preserve the applicable RPM Fusion and Charm requirements. Validate Cargo identifiers in `scripts/validate-apps.jq` and select the `bottom` crate for Bottom without a COPR.
+- [ ] Compare installed JMODs, development tools and runtime by version and origin. Accept only `fedora` and `updates`. Report the three matching components as one copy.
+- [ ] Name missing JMODs when only the matching Fedora JDK is present. Flag JMODs with missing or mismatched dependencies as broken. Block automatic action on third-party or unknown origins.
+- [ ] **Verify** with complete, empty, runtime-only, missing-JMOD, mixed-version and untrusted-origin fixtures. Confirm the two local JDKs cannot satisfy this ID.
 
-**Verification**
+### Review after Tasks 4–6
 
-- [x] Compare the default listing with `git show 6b8191e:apps.sh` and the reviewed changes. Account for each difference by ID without executing the script.
-- [x] Run `bash tests/app-catalog.sh`. A fixture that swaps one default for another while preserving the count must fail the inventory check.
+- [ ] Run both suites. Compare text and JSON for the same fixtures, including incomplete results. Confirm findings alone never cause a fatal exit.
+- [ ] Review source matching and the JDK results with the user before adding file checks.
 
-## Task 4. Catalog optional desktop apps
+## Task 7. Check local files and download targets
 
-Add the ten other installed Flatpaks and the fifteen other applications from the [proposed inventory](../spec/SPEC-app-catalog.md#inventory).
+**Dependencies** — 4, 5. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- **Dependencies** — Tasks 1–2. **Scope** — S, two files.
-- **Files** — `apps.json`, `tests/app-catalog.sh`.
+- [ ] Inspect only declared targets under `home`, `opt` and `data-bin`. Check the mount first. Distinguish a missing path, inaccessible parent, dangling link, non-executable file and missing absolute interpreter.
+- [ ] Handle archive, binary, AppImage and RPM targets without fetching anything. Merge hard links, symlinks and files owned by the same installation. Keep distinct files even if identical in content.
+- [ ] **Verify** both unmounted Joplin cases, a separate LosslessCut AppImage, two Mornye files with different permissions and an RPM owning the Zoom executable. Assert the expected combinations of findings.
 
-**Acceptance**
+## Task 8. Identify Cargo and Go tools
 
-- [x] The 25 additional identities are present with `default` set to false. The two LosslessCut formats share one ID. Krokiet remains distinct from Czkawka.
-- [x] Check all six [packaged replacements](../spec/SPEC-app-catalog.md#existing-appimages) against their exact IDs or package names. Preserve known local paths as file evidence without requiring the data drive to be mounted.
-- [x] Helium and Mornye remain detection-only pending verification. A proposed tier 6 source must have a reviewed reason why tiers 1–5 cannot meet the requirement.
+**Dependencies** — 2, 7. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-**Verification**
+- [ ] Use Cargo installation records for the `bottom` and `krokiet` crates and exact Go package paths from local build metadata. Avoid inferring an installation from an executable name alone.
+- [ ] Show Cargo, the standalone binary and legacy Czkawka under one Krokiet ID. Mark the old GTK frontend as legacy. Keep separate copies visible.
+- [ ] **Verify** Cargo only, binary only, GTK only, both frontends, neither, failed inventory and unavailable drive. Test `btm`, a Go path mismatch and one executable observed through two sources.
 
-- [x] Run `bash tests/app-catalog.sh` and compare the selected IDs before and after adding the optional records. They must be identical.
-- [x] Inspect the LosslessCut, Krokiet and Mornye records for accidental duplicates or installable local paths.
+### Review after Tasks 7–8
 
-## Checkpoint after Tasks 3–4
+- [ ] Run both suites and confirm no unknown source is silently counted as absent. Inspect the Joplin, Krokiet and Mornye rows.
+- [ ] Review duplicate and migration evidence with the user. Confirm that no probe launched an app or modified a file.
 
-- [x] Run the standard checks. Review baseline membership and the optional desktop records against the spec.
-- [x] Review any changed source with the user, including the higher-priority options considered for each last-resort choice.
+## Task 9. Recognize npm and pipx installations
 
-## Task 5. Record developer tools
+**Dependencies** — 4, 7. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-Add the 15 developer tools, including language-managed CLIs, native host tools and separate Java installations.
+- [ ] Check global npm packages by full scoped name and pipx environments by normalized distribution name. Preserve manager identity. Distinguish unavailable metadata from an empty inventory.
+- [ ] Count a managed tool and its linked launcher once. Report a missing interpreter without running the tool or attempting repair.
+- [ ] **Verify** scoped npm lookalikes, equivalent pipx separators, malformed metadata and Poetry and tidal-dl fixtures with broken Python paths.
 
-- **Dependencies** — Tasks 1–2. **Scope** — M, three files.
-- **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
+## Task 10. Verify the full audit offline
 
-**Acceptance**
+**Dependencies** — 1–9. **Scope** — S. **Files** — `tests/app-audit.sh`, `spec/SPEC-app-audit.md`.
 
-- [x] Each developer tool is opt-in. Keep GraalVM and JDK 11 distinct. Preserve CLI identities such as `7zz` and ADB when their RPM names differ.
-- [x] Validate one manager-specific identifier for each `npm`, `pipx` or `go` source. Accept scoped npm names and Go module paths. Reject options, command strings and unsupported fields.
-- [x] Retain existing local executables as detection evidence where applicable. No record runs a setup script, repairs a runtime or changes a selection based on the host.
+- [ ] Exercise the full revised inventory, a reordered copy and a small catalog in isolation. Confirm one row per ID, deterministic findings, separate absence totals and consistent text and JSON results.
+- [ ] Repeat with an empty home, a restricted command path and failing probes. Trap unexpected writes, network requests, installer calls, app launches and privilege escalation.
+- [ ] **Verify** both suites twice from clean fixtures. Compare input contents and `git status --short --untracked-files=all` before and after each run. Record the coverage and any remaining limitations.
 
-**Verification**
+### Final review
 
-- [x] Run `bash tests/app-catalog.sh` with positive and negative cases for all three managers. Check that identically named packages from distinct managers are distinguishable.
-- [x] Compare the developer tool IDs against the spec and confirm the default listing has not changed.
-
-## Task 6. Prove the catalog works offline
-
-Exercise the full catalog from an ordinary checkout and an isolated temporary directory containing only the inputs required for validation and listing.
-
-- **Dependencies** — Tasks 3–5. **Scope** — S, one or two files.
-- **Files** — `tests/app-catalog.sh`, `scripts/validate-apps.jq` if a validation defect surfaces.
-
-**Acceptance**
-
-- [x] Verify the exact union of the reviewed baseline and 40 additional identities. A reordered copy preserves the ID-to-source mapping and selected ID set. A preferred source repeated as an alternative fails validation.
-- [x] The same catalog yields identical results with an empty temporary home, a nonexistent test data root and a restricted command path. Leave real mounts and system tools untouched.
-- [x] Neither success nor failure modifies the input files or legacy configuration. Tests clean up their temporary files and leave the checkout unchanged.
-
-**Verification**
-
-- [x] Run the standard checks from the repository root. Compare `git status --short --untracked-files=all` before and after, and check input contents for changes.
-- [x] Run `bash tests/app-catalog.sh` twice. Confirm that the second run passes without relying on files created by the first.
-
-## Checkpoint after Tasks 5–6
-
-- [x] Review the [eight success criteria](../spec/SPEC-app-catalog.md#testing-strategy-and-success-criteria) against test results and the source decisions recorded during review.
-- [x] Confirm the implementation is confined to catalog data, validation and tests. The existing setup and restore scripts are unchanged.
-- [x] The user approved the completed catalog on 14 December 2026. Resume with the read-only `app-audit` specification.
-
-## Verification record
-
-All six tasks passed on Fedora 45 with jq 1.8.2 and Bash 5.3. The suite also passed with an empty temporary home and restricted command path. Both runs left the checkout unchanged. A separate comparison matched all 39 Flatpak IDs against cached Flathub metadata and found all 28 recorded files. These checks establish presence only. No app was installed or launched.
+- [ ] Check the [seven audit criteria](../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
+- [ ] Review the report with the user. Carry the [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app) and [Fedora-only transaction checks](../spec/SPEC-app-catalog-variants.md#fedora-openjdk-only) into the future installer specification. Stop before implementation of that module.

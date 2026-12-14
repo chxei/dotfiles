@@ -1,51 +1,67 @@
-# Fedora app catalog V1 implementation plan
+# Fedora catalog changes and application audit
 
-Based on the [app-catalog spec](../spec/SPEC-app-catalog.md) and [capability map](../spec/capability-map.md). The [task checklist](todo.md) tracks progress.
+Plan for review · Based on the [approved catalog changes](../spec/SPEC-app-catalog-variants.md), [audit specification](../spec/SPEC-app-audit.md) and [capability map](../spec/capability-map.md).
 
 ## Outcome
 
-On a fresh Fedora 45 KDE workstation, a user can validate the catalog and list the defaults offline, before installing anything. Each logical app has one stable ID and one preferred source. The same data will later feed the audit, installer and restore menu.
+On Fedora 45 KDE, run one read-only command to see which apps are missing, installed through another source, duplicated or visibly broken. The same observations feed a terminal report and a JSON report for the future installer. Complete the catalog changes before building the audit.
 
-This plan covers `app-catalog` only. Leave [`apps.sh`](../apps.sh), [`setup.sh`](../setup.sh), [`scripts/restore.sh`](../scripts/restore.sh) and the installed system unchanged. The restore menu currently rewrites `appsList.json`. Keep that legacy path separate from the new catalog.
+The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/todo.md) document the original catalog. At revision `5bf96db`, its offline checks passed with 29 defaults, 26 opt-ins and 14 detection-only entries. The revised catalog also has 69 apps. Check membership by ID because the total hides two changes.
 
-## Design decisions
-
-- **Catalog.** Store the ordered app records in `apps.json`. Select by ID. Keep package names, Flatpak IDs and paths case-sensitive. Alternatives identify existing copies for the audit. A preferred `file` is detection-only and cannot be selected by default.
-- **Validation.** Use the existing jq 1.8 with `scripts/validate-apps.jq`. Read all input with `-s` so empty input and extra JSON documents fail. Check the record shape, then source-specific fields, then duplicate identities across the catalog. Return success only for a valid whole document. Identify invalid fields on stderr.
-- **Source decisions.** Choose the first suitable source during catalog review. In order, use system Flathub, Fedora DNF, RPM Fusion or a signed vendor repo, an upstream-supported language manager, then a verified upstream download. AppImages and COPR share sixth place, only after ruling out all five earlier choices. Preserve the current source when compatibility is uncertain.
-- **Trust.** The validator checks metadata offline. Human review establishes compatibility and approval for each COPR project. The future installer verifies actual file digests. A temporary failure never triggers a different source.
-- **Proof.** Use Bash 5 and jq in `tests/app-catalog.sh` with temporary fixtures. Keep inventory expectations separate from the generic validator so a valid smaller catalog can pass. No build or additional test framework is required.
-
-## Task order
-
-| Phase | Tasks | Review checkpoint |
-|---|---|---|
-| Establish the catalog contract | [1 · Flathub examples](todo.md#task-1-list-foliate-and-joplin) → [2 · Downloads and COPR](todo.md#task-2-validate-downloads-and-copr) | Review identity, safety checks and outstanding source decisions before filling the catalog. |
-| Populate the inventory | [3 · Baseline](todo.md#task-3-preserve-the-baseline-apps) and [4 · Optional desktop apps](todo.md#task-4-catalog-optional-desktop-apps) | Compare exact IDs, defaults and replacement sources with the spec. |
-| Complete the catalog | [5 · Developer tools](todo.md#task-5-record-developer-tools) → [6 · Offline verification](todo.md#task-6-prove-the-catalog-works-offline) | Verify all eight spec criteria and review the handoff to `app-audit`. |
-
-Tasks 3, 4 and 5 depend on the contract from Tasks 1–2. Their source research can proceed independently. Apply edits in checklist order because they share the catalog and tests. Task 6 needs all three inventories.
-
-## Inventory decisions for review
-
-The baseline at `6b8191e` has 18 DNF and 11 Flatpak entries. Moving Foliate and Joplin to system Flathub and Bottom to Cargo gives 15 DNF, 13 Flathub and one Cargo selection. The spec lists 40 further identities, including detection-only entries. Verify membership by ID even if the source counts change.
-
-| Decision or risk | Treatment |
+| Change | Expected result |
 |---|---|
-| Nine baseline apps were absent from the audit | Retain Metadata Cleaner, AnyDesk, Czkawka, ShellCheck, Bottom, zpaq, qalc, micro and GOverlay as defaults following user review. |
-| Bottom previously used `atim/bottom` | Use the [upstream `bottom` crate](https://github.com/ClementTsang/bottom/blob/main/Cargo.toml) for `btm`. No COPR approval is needed. |
-| A listing may hide a compatibility problem | Preserve the KeePassXC RPM while the [autostart entry](../configs/.config/autostart/org.keepassxc.KeePassXC.desktop) needs `/usr/bin/keepassxc`. Keep Helium and Mornye detection-only until a source is verified. |
-| Similar apps or copies could be conflated | Match exact source identities across preferred and alternative records. Count Joplin once, distinguish Krokiet from Czkawka, and keep the two JDKs separate. |
+| Replace the Czkawka default and separate Krokiet file record | One Krokiet default with Cargo first, the pinned binary as the only fallback and the old GTK Flatpak for detection. |
+| Add Fedora OpenJDK with JMODs | One opt-in for `java-latest-openjdk-jmods`. Check the matching development tools and runtime. GraalVM and JDK 11 stay detection-only. |
+| Preserve the remaining entries | 29 defaults (15 DNF, 12 system Flathub, 2 Cargo), 27 opt-ins and 13 detection-only entries. |
 
-## Verification during implementation
+## Design
 
-Run from the repository root after each increment. These commands target future files. The first two check syntax and catalog validity, the third exercises behavior and the last shows the selected sources for review.
+1. **Catalog.** Extend the existing jq validator. Apply the same source checks and target uniqueness rules to `preferred`, ordered `fallbacks` and detection-only `alternatives`. Keep unrelated data unchanged. Resolve old selections before deduplicating IDs.
+2. **Collection.** Use Bash 5 for the command and local probes. Validate the entire catalog before the first probe. Read each needed inventory once where possible and inspect only known file targets. Record empty, failed and successful checks separately. Use local metadata when manager commands could write logs, update caches or run hooks.
+3. **Reporting.** Use jq 1.8 to combine observations by catalog ID and distinct installation. Render both formats from one report. Preserve order and per-source reasons. Until a probe is available, mark the affected check unresolved. A successful partial search cannot prove absence.
+4. **Installer boundary.** Audit every candidate, including fallbacks. A lower-priority copy can satisfy a selection. Only confirmed absence permits the future installer to consider an attempt. The [handoff rules](../spec/SPEC-app-audit.md#one-installation-per-app) govern retries and stopping after success. This phase makes zero installation attempts.
+
+## Order and review points
+
+The [checklist](todo.md) contains acceptance criteria, files and verification for each task.
+
+| Tasks | Deliverable | Review |
+|---|---|---|
+| [1–3](todo.md#task-1-validate-approved-fallbacks) | Validate fallbacks, replace the GTK default, add Fedora OpenJDK with JMODs. | Compare the exact changes with the original inventory. |
+| [4–6](todo.md#task-4-report-flatpak-installations) | Produce both reports for Flatpaks, RPMs and JDK components. | Compare complete, incomplete and fatal runs. Check origin and version handling. |
+| [7–8](todo.md#task-7-check-local-files-and-download-targets) | Detect standalone files, download targets, Cargo and Go tools. | Inspect duplicate handling, missing mounts and Krokiet migration evidence. |
+| [9–10](todo.md#task-9-recognize-npm-and-pipx-installations) | Cover npm and pipx, then verify the full inventory offline. | Review all 69 rows, repeatability and the installer handoff. |
+
+Tasks 2 and 3 share catalog and test files. Apply them in order. After Task 4, RPM and file fixtures can be prepared independently. Integrate the probes in checklist order because they share report logic and tests. Task 10 depends on all previous tasks.
+
+## Risks and safeguards
+
+| Risk | Safeguard |
+|---|---|
+| A failed check looks like an empty inventory | Keep usable evidence. Report `unknown` without positive evidence and include each failed check in `unchecked`. Exit 1 for an incomplete report. |
+| Old package history or a matching command name misidentifies a source | Match installed builds to local origin metadata, exact Flatpak IDs in both scopes and manager-specific package identifiers. Treat uncertain attribution as unresolved. |
+| A launcher looks like a second installation | Use file identity and package ownership. Keep independent copies even when their contents match. |
+| A detection source becomes executable by accident | Test that a fallback must be explicitly listed. The audit never executes a source. Keep the JDK restricted to Fedora and updates without fallback. |
+
+## Verification
+
+Start each increment with a failing fixture for the new behavior. Run the applicable checks from the repository root after every task. Add the audit checks from Task 4 onward. No build step is needed.
 
 ```bash
 bash -n tests/app-catalog.sh
 jq -e -s -f scripts/validate-apps.jq apps.json
 bash tests/app-catalog.sh
-jq -r '.apps[] | select(.default) | [.id, .preferred.type] | @tsv' apps.json
+git diff --check
 ```
 
-When complete, the next module in the approved sequence is `app-audit`. Package installation, migration, cleanup and menu changes remain outside this plan.
+```bash
+bash -n scripts/app-audit.sh
+bash -n tests/app-audit.sh
+bash tests/app-audit.sh
+```
+
+Use temporary fixtures and a restricted command path. Verify both output streams and exit codes before parsing JSON. Check that test runs leave inputs and the checkout unchanged. Record results in the checklist. No network access, privilege escalation, application launches, live package changes or legacy setup scripts are needed.
+
+## Scope and open questions
+
+No outstanding specification decisions. Review the plan and checklist before implementation. Installation previews, transaction tests, source retries, download verification and menu changes remain with the later modules. Cleanup and migration require separate decisions.

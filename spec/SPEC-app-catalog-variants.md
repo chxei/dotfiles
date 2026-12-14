@@ -1,6 +1,6 @@
 # Catalog changes for Krokiet, installation variants and Fedora OpenJDK
 
-Proposed change to [`app-catalog` V1](SPEC-app-catalog.md) for the [audit](SPEC-app-audit.md) and future installer.
+Approved on 14 December 2026 · Pending implementation · Changes to [`app-catalog` V1](SPEC-app-catalog.md) for the [audit](SPEC-app-audit.md) and future installer.
 
 ## Objective
 
@@ -10,7 +10,7 @@ Choose each app once. Allow more than one approved installation method while pre
 
 [V1](SPEC-app-catalog.md#catalog-contract-and-code-style) selects Czkawka by default and lists Krokiet separately for detection. Only `preferred` is installable. All `alternatives` are evidence for the audit. GraalVM and JDK 11 are detection-only. The shipped catalog and tests retain those rules until this change is implemented.
 
-## Proposed catalog contract
+## Approved catalog contract
 
 | Field | Role |
 |---|---|
@@ -34,7 +34,7 @@ Use one default ID, `krokiet`. Resolve a previous `czkawka` selection to that ID
 | First fallback | [Upstream 12.0.2](https://github.com/qarmin/czkawka/releases/tag/12.0.2) binary for Linux x86-64. Use the existing target below so the audit recognizes the local copy before any attempt. |
 | Detection only | Legacy Flatpak `com.github.qarmin.czkawka` in either scope. Never install the GTK frontend as a fallback. |
 
-Proposed `fallbacks` entry, using the [published release digest](https://api.github.com/repos/qarmin/czkawka/releases/tags/12.0.2). The existing executable matched this digest during review. The download target replaces the old standalone file probe and must appear only once.
+The approved `fallbacks` entry uses the [published release digest](https://api.github.com/repos/qarmin/czkawka/releases/tags/12.0.2). The existing executable matched this digest during review. The download target replaces the old standalone file probe and must appear only once.
 
 ```json
 {
@@ -84,4 +84,4 @@ Stop and report any failure. Never fall back to an older JDK, a third-party repo
 
 ## Boundaries
 
-Keep the remaining V1 rules. This proposal grants no permission to remove, migrate or overwrite existing files. The installer owns execution and verification. The audit stays read-only.
+Keep the remaining V1 rules. Approval grants no permission to remove, migrate or overwrite existing installations or data. The installer owns execution and verification. The audit stays read-only.

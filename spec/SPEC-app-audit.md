@@ -1,6 +1,6 @@
 # Fedora application audit — V1
 
-Draft for review · [`app-audit` in the capability map](capability-map.md) · Depends on [`app-catalog` V1](SPEC-app-catalog.md) with the [proposed catalog changes](SPEC-app-catalog-variants.md)
+Approved on 14 December 2026 · [`app-audit` in the capability map](capability-map.md) · Depends on [`app-catalog` V1](SPEC-app-catalog.md) with the [approved catalog changes](SPEC-app-catalog-variants.md)
 
 ## Objective
 
@@ -10,7 +10,7 @@ Audit every logical app in [`apps.json`](../apps.json) once, in catalog order. A
 
 ## Commands
 
-Proposed commands from the repository root, once implemented. The first prints the full report. The last lists apps with evidence of another installation source.
+Run these commands from the repository root once the audit is implemented. The first prints the full report. The last lists apps with evidence of another installation source.
 
 ```bash
 bash scripts/app-audit.sh
@@ -100,8 +100,8 @@ Target Fedora 45 KDE on x86-64 with Bash 5, jq 1.8 and local read-only inventory
 | Path | Role |
 |---|---|
 | [`apps.json`](../apps.json), [`scripts/validate-apps.jq`](../scripts/validate-apps.jq) | Existing catalog and validation contract. |
-| `scripts/app-audit.sh` | Proposed command for both report formats, using one set of observations. |
-| `tests/app-audit.sh` | Proposed offline Bash tests with temporary inventories and file trees. |
+| `scripts/app-audit.sh` | Command for both report formats, using one set of observations. |
+| `tests/app-audit.sh` | Offline Bash tests with temporary inventories and file trees. |
 
 Follow [the catalog tests](../tests/app-catalog.sh). Use four-space Bash indentation, descriptive lower-case function names, quoted paths and jq for JSON. Keep validation output out of the report.
 
@@ -145,4 +145,4 @@ bash tests/app-audit.sh
 
 ## Open questions
 
-No unresolved prerequisites. Review the proposed report fields and exit codes before planning.
+None. Approval includes the report fields, exit codes and installer handoff.
