@@ -1,0 +1,152 @@
+# Fedora application installer checklist
+
+Draft for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+
+Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
+
+## Task 1. Preview a validated selection
+
+**Dependencies** — None. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Validate the full catalog relative to the script. Select defaults in catalog order while ignoring stdin, or take one JSON array from stdin. Use the existing resolver, preserve first occurrence and validate every ID before any probe. Only `--defaults` and `--apply` are valid flags. Keep apply blocked until Task 3.
+- [ ] Preview a small selection through the real JSON audit. Show names, IDs, decisions, evidence and exact sources. Only a fully checked absence can produce a proposed install. Empty selections succeed without probing.
+- [ ] **Verify** from another directory with opt-ins, both Krokiet IDs, reordered or renamed records and empty defaults. Reject absent, malformed or multiple input documents, positional IDs in both modes, unknown options, missing tools and mixed selections containing invalid or detection-only IDs. Expect exit 2 with no probes.
+
+## Task 2. Replay the audit handoff
+
+**Dependencies** — 1. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Check the audit exit before parsing a single report. Handle exits 0 and 1 by selected row. Reject unusable reports as fatal. Skip any copy. Report review findings, unknown status and missing, conflicting or malformed rows without suppressing unrelated eligible selections.
+- [ ] Show required repositories, scopes, manager targets, download details, conditional fallbacks in order and locally visible blockers. Label deferred remote checks. No locks, staging, privilege requests, selection files, transaction simulation or network in preview.
+- [ ] **Verify** two identical previews of the [handoff fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) with all prerequisites. Expect eight proposals and 21 skips for defaults, seven skips when selecting the seven different sources, and unchanged inputs. Exercise exits 0, 1 and 2, legacy GTK, duplicate, dangling link, unknown origin, unavailable mount and a failed unrelated probe.
+
+### Review after Tasks 1–2
+
+- [ ] Compare the preview with the fixture and inspect call logs for zero changes. Confirm that no invocation accepts IDs as arguments or derives defaults from missing input.
+
+## Task 3. Serialize apply runs
+
+**Dependencies** — 2. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Hold an exclusive lock throughout apply. Check the original catalog around audits and before acting. Recheck each ID individually under the lock. Skip existing copies and block any method without a verified execution path.
+- [ ] Preserve one final outcome per selected ID on stdout, with diagnostics on stderr. Keep earlier results and mark remaining work on cancellation or fatal failure. Continue safe independent selections after a per-ID block.
+- [ ] **Verify** two competing processes, a copy appearing after preview, a changed fallback list, a cancelled run and a later fatal audit. Assert no stale decisions, no overlapping attempts and lock release on exit.
+
+## Task 4. Verify a Cargo installation
+
+**Dependencies** — 3. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] For an eligible Cargo source, run `cargo install --locked` once for the exact crate in the audited user root. Protect existing executables. Record the method and outcome and re-audit even after a failure.
+- [ ] Require one new healthy copy with matching Cargo metadata and executables. End the sequence on success even when evidence is missing. Keep every unexplained failure under review.
+- [ ] **Verify** `bottom` providing `btm`, an unrelated launcher, a missing executable, and Krokiet success followed by a second run. Expect one install, no GitHub calls and no GTK or RPM alternative.
+
+## Task 5. Prove when a fallback is allowed
+
+**Dependencies** — 4. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Attempt each approved method at most once in catalog order. Require positive clean failure evidence and a fresh fully checked absence before advancing. Compare post-install evidence with the actual attempted source, including a valid `other` match.
+- [ ] Block missing prerequisites, denied authorization, integrity failures, interruption, uncertain results and changes to installation records or executables. Exhaustion reports failure. No cleanup to permit a retry.
+- [ ] **Verify** multiple ordered fallback crates on a synthetic app. Check the call sequence for clean build failure, exhaustion, residue despite `missing`, a new copy, unchecked evidence, successful command with failed verification and cancellation. Trap all alternatives.
+
+### Review after Tasks 3–5
+
+- [ ] Inspect the audit and transaction order. Demonstrate that a nonzero exit plus an empty audit cannot authorize the next method. Confirm a rerun skips existing copies.
+
+## Task 6. Install a verified executable
+
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Check the declared root, mount, parent paths and destination. Only then request GitHub's latest published stable release once. Require one exact uploaded asset, a positive integer ID and a valid SHA-256 digest. Fetch by that ID as octet-stream over verified HTTPS, including redirects.
+- [ ] Verify private bytes before changing permissions. Re-audit and recheck paths before atomically publishing a binary or approved AppImage without replacement. Check final bytes and execute permission. Report release, ID, digest and target. Preserve any `download origin unverified` finding and remove only private staging on exit.
+- [ ] **Verify** a clean Krokiet build failure, a fresh absence, one lookup of `qarmin/czkawka` and one fetch of `linux_krokiet_x86_64` to the declared data-bin path. Require zero requests on Cargo success or any existing copy. Reject unpublished or prerelease data, missing or duplicate assets, invalid fields, HTTPS downgrade, corruption, symlinks, mount loss and racing destinations.
+
+## Task 7. Publish one verified archive member
+
+**Dependencies** — 6. **Scope** — S. **Files** — `scripts/app-installer.sh`, `tests/app-installer.sh`.
+
+- [ ] Apply the same release and digest checks before inspecting an archive. Reject absolute and traversing paths, links, special files and ambiguous members. Extract in isolation and publish only the unique regular file matching the destination basename.
+- [ ] **Verify** a nested match, missing and repeated names, unsafe siblings, a setup script and a destination race. Compare final bytes with the extracted member and ensure no script ran and no other member was published.
+
+### Review after Tasks 6–7
+
+- [ ] Inspect fixture request counts, checksums, final permissions and staging cleanup on success, failure and interruption. Compare a verified fallback with an unverified preferred download.
+
+## Task 8. Restrict Fedora transactions
+
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Check effective configuration, enabled state, trusted origin and package signature enforcement before using DNF5. For `repo: fedora` and omitted `repo`, constrain the full transaction to Fedora and Updates. Prevent key imports, repository changes, substitutions, removals, upgrades and downgrades.
+- [ ] Request one exact, case-sensitive name. Let DNF resolve dependencies. Verify the installed build, permitted origin and fresh audit evidence. Keep name-only matching for existing copies without a required repo.
+- [ ] **Verify** `qalc` → `qalculate`, `ShellCheck`, two unrelated Fedora targets and a competing provider or dependency. Expect one request for `java-latest-openjdk-jmods` with or without an existing development package, zero when JMODs are present. Keep KeePassXC on the host RPM.
+
+## Task 9. Restrict third-party repositories
+
+**Dependencies** — 8. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Allow only the specified RPM Fusion family and its updates, the exact trusted vendor, or an explicitly approved and unambiguously mapped COPR project. No current app authorizes COPR. Narrow targets with `--from-repo` and dependencies with `--repo` to the permitted set plus Fedora and Updates.
+- [ ] **Verify** both Fusion families, cross-family rejection, exact vendor identities, disabled or substituted sources, `antigravity-rpm` with `gpgcheck=0`, unapproved COPR and a wrong post-install origin. Inspect every argument for separate transactions with no unrestricted retry.
+
+## Task 10. Install a verified local RPM
+
+**Dependencies** — 6, 8. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Reuse verified release retrieval. Require an exact RPM name, compatible architecture and trusted signature before passing the verified local file to DNF. Re-audit before committing. Keep Fedora and Updates as the only dependency sources.
+- [ ] **Verify** a matching installed build against the artifact. Reject a wrong name, architecture, signature, installed build, extra repository or a newly appeared copy. Retain audit uncertainty about download origin.
+
+### Review after Tasks 8–10
+
+- [ ] Inspect target and dependency sources separately. Demonstrate that no action can enable a disabled source, accept an untrusted key, remove a package or bypass verification.
+
+## Task 11. Install exact Flatpak apps
+
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Verify the configured remote, enabled state and signature checks in the declared scope. Use `--app`, explicit `--system` or `--user`, the remote and exact ID. Verify the observed app, scope and remote after the transaction.
+- [ ] **Verify** both scopes, unavailable or untrusted remotes, runtimes, a wrong origin and pre-existing user copies. Foliate and Joplin may only install from system Flathub. Their RPMs or Joplin's AppImage must suppress installation.
+
+## Task 12. Replay the defaults through apply
+
+**Dependencies** — 7, 9, 10, 11. **Scope** — S. **Files** — `tests/app-installer.sh`.
+
+- [ ] Exercise the 29 defaults with the actual audit over changing temporary inventories. Check 15 DNF, 12 system Flathub and two Cargo preferences. In the [handoff case](audit-v1/todo.md#task-10-verify-the-full-audit-offline), expect eight verified installs, 21 skips and zero transactions on rerun.
+- [ ] **Verify** all seven existing different-source selections produce zero attempts. Simulate an earlier transaction installing a later selection as a dependency and confirm the later selection is skipped.
+
+### Review after Tasks 11–12
+
+- [ ] Compare each proposed change with the attempted source and the post-install evidence. Inspect the second run for zero install or download requests.
+
+## Task 13. Install scoped npm packages
+
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Use `npm install --global` with the full package name in the audited, user-writable prefix. Protect existing launchers. Check the exact installed manifest and declared commands.
+- [ ] **Verify** matching and misleading scopes, a changed or unwritable prefix, broken commands and unrelated launcher collisions. Require zero elevation and no transaction on rerun.
+
+## Task 14. Install pipx distributions
+
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Use `pipx install` in the audited user environment. Verify the normalized main distribution and declared commands. Keep the catalog's pipx application on DNF.
+- [ ] **Verify** equivalent separators and case, a dependency with the requested name, wrong environments, missing commands, broken interpreters and launcher collisions. Never bootstrap a manager.
+
+### Review after Tasks 13–14
+
+- [ ] Inspect user roots, package identities and command paths. Confirm no unrelated launcher was overwritten and no manager was elevated.
+
+## Task 15. Install Go tools
+
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+
+- [ ] Use `go install` with the full package path and `@latest`. Protect the audited output path and verify the embedded Go package path without launching the tool.
+- [ ] **Verify** explicit `GOBIN`, first `GOPATH` entry, a same-name executable from a different project, a dangling link and an occupied destination. A lookalike can block publication even if the app audits as missing.
+
+## Task 16. Verify the complete installer offline
+
+**Dependencies** — 1–15. **Scope** — S. **Files** — `tests/app-installer.sh`.
+
+- [ ] Check all [seven acceptance groups](../spec/SPEC-app-installer.md#testing-strategy-and-success-criteria) with the complete inventory, reordered records and a renamed sample. Confirm 29 defaults, 25 opt-ins and 12 detection-only records. Keep all decisions independent of names, positions and saved state.
+- [ ] **Verify** exact stdout outcomes, stderr diagnostics, exits 0, 1 and 2, call counts and order. Compare fixture contents and Git status before and after the suite. Confirm no real network, elevation, application launch, setup script or host change.
+
+### Final review
+
+- [ ] Record the full suite results and any limits of simulated transactions. Review with the user before moving on to the [restore menu](../spec/capability-map.md).
