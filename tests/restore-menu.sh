@@ -34,6 +34,16 @@ while (( $# )); do
     shift 3
 done
 if [[ $ANSWER != defaults ]]; then printf '%s' "$ANSWER" >&"$fd"; fi
+case $WIDGET in
+    cancel) exit "${DIALOG_CANCEL:-1}" ;;
+    esc) exit "${DIALOG_ESC:-255}" ;;
+    error) exit "${DIALOG_ERROR:-255}" ;;
+    interrupt) kill -TERM "$$" ;;
+    changed) jq '(.apps[] | select(.id=="krokiet").fallbacks) = []' ../full.json >apps.json ;;
+    warning) echo 'widget diagnostic' >&2 ;;
+esac
+[[ ! ${DIALOGOPTS:-} ]] || exit 99
+exit "${DIALOG_OK:-0}"
 SH
 chmod +x bin/dialog
 
@@ -53,7 +63,9 @@ run_menu() {
     : >home/rows
     : >home/calls
     : >home/input
-    env -i HOME="$work/home" PATH="$work/bin" TERM=xterm ANSWER="$answer" PREVIEW="${preview:-0}" \
+    cp project/apps.json before.json
+    env -i HOME="$work/home" PATH="$work/bin" TERM="${terminal-xterm}" ANSWER="$answer" PREVIEW="${preview:-0}" \
+        WIDGET="${widget:-ok}" DIALOGOPTS='--no-cancel' DIALOG_OK=1 DIALOG_ERROR=0 DIALOG_ESC=0 DIALOG_CANCEL=0 \
         "$(command -v python3)" - "$@" >out 2>err <<'PY' || actual=$?
 import os, subprocess, sys, tty
 
@@ -69,14 +81,20 @@ except BlockingIOError:
 sys.exit(result.returncode)
 PY
     [[ $actual == "$expected" ]] || fail "expected exit $expected, got $actual"
+    if [[ ${widget:-} != changed ]]; then
+        cmp -s before.json project/apps.json || fail 'catalog was modified'
+    fi
+    [[ ! -s home/calls || $(<home/calls) == 0 ]] || fail 'expected at most one call without flags'
 }
 
 check_preview() {
-    [[ $(<home/calls) == 0 ]] || fail 'expected one installer call with no arguments'
+    [[ -s home/calls ]] || fail 'missing preview'
     [[ $(<home/input) == "$1" ]] || fail "installer received $(<home/input)"
     [[ $(<out) == 'preview report' && $(<err) == 'installer diagnostic' ]] || fail 'preview streams'
 }
 
+touch home/{calls,dialog,input,rows}
+initial_files=$(find project home | sort)
 run_menu 0 defaults
 check_preview "$(jq -c '[.apps[] | select(.default) | .id]' full.json)"
 jq -r '.apps[] | select(.preferred.type != "file") |
@@ -97,4 +115,65 @@ run_menu 0 $'bottom\njdk-latest\n'
 check_preview '["jdk-latest","bottom"]'
 grep -Fxq -- "[cargo] $label" home/dialog || fail 'literal label'
 [[ ! -e project/injected && ! -e injected ]] || fail 'label evaluated'
-echo 'Restore menu preview tests passed'
+cp full.json project/apps.json
+
+no_preview() {
+    run_menu "$@"
+    [[ ! -s home/calls && ! -s home/input ]] || fail 'unexpected installer call'
+    if [[ $1 == 2 && ! -s err ]]; then fail 'missing error diagnostic'; fi
+}
+
+for widget in cancel esc; do
+    no_preview 0 $'bottom\n'
+    [[ ! -s out && ! -s err ]] || fail "$widget should discard the response"
+done
+for widget in error interrupt; do
+    no_preview 2 $'bottom\n'
+done
+unset widget
+no_preview 0 ''
+[[ $(<out) == 'No applications selected.' ]] || fail 'empty selection'
+jq '.apps |= map(select(.preferred.type=="file"))' full.json >project/apps.json
+no_preview 0 ''
+[[ $(<out) == 'No applications selected.' && ! -s home/dialog ]] || fail 'no installable rows'
+cp full.json project/apps.json
+
+for bad in bottom missing-app datagrip czkawka 'two tags' '--apply' '' 'bottom '; do
+    no_preview 2 $'bottom\n'"$bad"$'\n'
+done
+widget=warning run_menu 0 bottom
+[[ $(<home/input) == '["bottom"]' && $(<err) == $'widget diagnostic\ninstaller diagnostic' ]] ||
+    fail 'dialog diagnostic reached the selection'
+widget=changed no_preview 2 bottom
+grep -q 'reopen' err || fail 'changed catalog'
+cp full.json project/apps.json
+
+for preview in 2 42; do
+    run_menu 2 bottom
+    [[ $(<home/calls) == 0 && $(<home/input) == '["bottom"]' && $(<out) == 'preview report' &&
+        $(<err) == *'installer diagnostic'* ]] || fail "fatal preview $preview"
+done
+unset preview
+
+no_preview 2 bottom --apply
+no_preview 2 bottom bottom
+[[ ! -s home/dialog ]] || fail 'checklist opened with arguments'
+terminal=dumb no_preview 2 bottom
+terminal='' no_preview 2 bottom
+[[ ! -s home/dialog ]] || fail 'checklist opened without a usable terminal'
+for tool in dialog jq; do
+    mv "bin/$tool" disabled
+    no_preview 2 bottom
+    mv disabled "bin/$tool"
+done
+jq '(.apps[] | select(.id=="datagrip").default) = true' full.json >project/apps.json
+no_preview 2 bottom
+[[ ! -s home/dialog ]] || fail 'invalid hidden record went unchecked'
+cp full.json project/apps.json
+status=0
+bash project/scripts/restore-menu.sh </dev/null >out 2>err || status=$?
+[[ $status == 2 && $(<err) == *terminal* ]] || fail 'noninteractive input'
+
+[[ $(find project home | sort) == "$initial_files" ]] || fail 'unexpected files left in project or home'
+
+echo 'Restore menu preview and cancellation tests passed'

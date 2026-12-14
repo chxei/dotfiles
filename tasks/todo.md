@@ -18,14 +18,18 @@ Run the [offline checks](plan.md#verification) after each task. Record results a
 
 **Dependencies** — 1. **Scope** — S. **Files** — `scripts/restore-menu.sh`, `tests/restore-menu.sh`.
 
-- [ ] Discard output from Cancel or Esc. Distinguish both from a widget error. Report an accepted empty selection or no installable rows, then finish without preview or confirmation.
-- [ ] Reject the entire selection on bad tags. Stop on a missing tool, terminal failure, invalid or changed catalog, fatal preview or unexpected status. Keep diagnostics separate from selected IDs.
-- [ ] **Verify** zero installer calls for early exits, including mixed valid and invalid tags, duplicates, hidden IDs and catalog changes while choosing. Simulate conflicting dialog environment settings, interruption and EOF. Confirm preview exits 2 and unexpected exits stop with status 2 and no follow-up call.
+- [x] Discard output from Cancel or Esc. Distinguish both from a widget error. Report an accepted empty selection or no installable rows, then finish without preview or confirmation.
+- [x] Reject the entire selection on bad tags. Stop on a missing tool, terminal failure, invalid or changed catalog, fatal preview or unexpected status. Keep diagnostics separate from selected IDs.
+- [x] **Verify** zero installer calls for early exits, including mixed valid and invalid tags, duplicates, hidden IDs and catalog changes while choosing. Simulate conflicting dialog environment settings, interruption and EOF. Confirm preview exits 2 and unexpected exits stop with status 2 and no follow-up call.
 
 ### Review after Tasks 1–2
 
-- [ ] Compare the preview calls, streams and exits with the [selection requirements](../spec/SPEC-restore-menu.md#choose-applications). Confirm no writes to the catalog, no saved selections and zero apply calls.
+- [x] Compare the preview calls, streams and exits with the [selection requirements](../spec/SPEC-restore-menu.md#choose-applications). Confirm no writes to the catalog, no saved selections and zero apply calls.
 - [ ] Review the preview with the user before enabling installation.
+
+**14 December 2026.** Preview is ready for review. The offline menu suite and both syntax checks passed. The recorder saw at most one call per run, always without flags. Preview statuses 0 and 1 passed through. Fatal and unexpected statuses returned 2. The tests checked separate output streams, unchanged catalog bytes and no new files in the project or home. A fallback change during selection stopped the handoff.
+
+Real `dialog` 1.3-20250116 at 80×24 with a recording installer confirmed that Cancel and Esc made zero calls despite conflicting environment overrides. An empty selection also made zero calls. An undersized terminal produced an error. With `TERM=dumb`, the widget accepted Enter without displaying the choices properly. The menu now rejects that terminal before opening the checklist. No live installer, audit, package transaction or setup script ran.
 
 ## Task 3. Confirm installation
 
