@@ -132,6 +132,6 @@ The live terminal and JSON reports both exited 0 and agreed on all 66 rows. They
 
 ### Installer handoff
 
-Next, draft `spec/SPEC-app-installer.md` for review. Cover previews, package managers and verified manual downloads in one module. Use the [source priorities](../spec/SPEC-app-catalog.md#installation-source-priority), [variant and repository rules](../spec/SPEC-app-catalog-variants.md#success-criteria) and [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app). Stop before implementation. The [restore menu](../spec/capability-map.md) follows the installer.
+The user approved the [installer specification](../spec/SPEC-app-installer.md) on 14 December 2026. The next step is to plan the installer for review. The [restore menu](../spec/capability-map.md) follows the installer.
 
-For the installer review, the seven source differences above all count as existing installs. Skip them. Only a selected, installable ID with a fresh, fully checked `missing` result is eligible. Respect each source's repository restrictions. Retry only an approved fallback after a failed attempt and freshly confirmed absence. Stop on success, residue or uncertainty. Never execute detection alternatives.
+For installer tests, the seven source differences above all count as existing installs. Skip them. Only a selected, installable ID with a fresh, fully checked `missing` result is eligible. Respect each source's repository restrictions. Try the next approved fallback only after a clean failure and freshly confirmed absence. Stop on success, residue or uncertainty. Never execute detection alternatives.
