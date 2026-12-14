@@ -38,13 +38,6 @@
       "alternatives": []
     },
     {
-      "id": "czkawka",
-      "name": "Czkawka",
-      "default": true,
-      "preferred": { "type": "flatpak", "appId": "com.github.qarmin.czkawka", "remote": "flathub", "scope": "system" },
-      "alternatives": []
-    },
-    {
       "id": "discord",
       "name": "Discord",
       "default": true,
@@ -104,6 +97,26 @@
       "preferred": { "type": "dnf", "package": "keepassxc" },
       "alternatives": [
         { "type": "flatpak", "appId": "org.keepassxc.KeePassXC", "remote": "flathub", "scope": "system" }
+      ]
+    },
+    {
+      "id": "krokiet",
+      "name": "Krokiet",
+      "default": true,
+      "preferred": { "type": "cargo", "package": "krokiet" },
+      "fallbacks": [
+        {
+          "type": "download",
+          "format": "binary",
+          "version": "12.0.2",
+          "url": "https://github.com/qarmin/czkawka/releases/download/12.0.2/linux_krokiet_x86_64",
+          "sha256": "070a32c7e43c58ce00db6b288ab7a8284ba767e83cfd02ab1366f0c80f49ed0f",
+          "root": "data-bin",
+          "path": "linux_krokiet_x86_64"
+        }
+      ],
+      "alternatives": [
+        { "type": "flatpak", "appId": "com.github.qarmin.czkawka", "remote": "flathub", "scope": "system" }
       ]
     },
     {
@@ -391,13 +404,6 @@
       "name": "JDK 11",
       "default": false,
       "preferred": { "type": "file", "root": "home", "path": ".local/bin/jdk-11/bin/java" },
-      "alternatives": []
-    },
-    {
-      "id": "krokiet",
-      "name": "Krokiet",
-      "default": false,
-      "preferred": { "type": "file", "root": "data-bin", "path": "linux_krokiet_x86_64" },
       "alternatives": []
     },
     {

@@ -17,9 +17,9 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 
 **Dependencies** — 1. **Scope** — M. **Files** — `apps.json`, `scripts/resolve-app-ids.jq`, `tests/app-catalog.sh`.
 
-- [ ] Make `krokiet` the single default for both old IDs. Resolve `czkawka` before deduplicating selected IDs in the small jq filter. Preserve unrelated choices.
-- [ ] Use the Cargo crate `krokiet` with the [approved 12.0.2 binary](../spec/SPEC-app-catalog-variants.md#krokiet-replaces-czkawka) as its only fallback. Record the existing target once. Keep the GTK Flatpak solely in `alternatives`.
-- [ ] **Verify** that either ID or both together yield one Krokiet selection. Assert the exact digest, path, source roles and 29 default IDs in the catalog suite. At this point expect 68 total rows.
+- [x] Make `krokiet` the single default for both old IDs. Resolve `czkawka` before deduplicating selected IDs in the small jq filter. Preserve unrelated choices.
+- [x] Use the Cargo crate `krokiet` with the [approved 12.0.2 binary](../spec/SPEC-app-catalog-variants.md#krokiet-replaces-czkawka) as its only fallback. Record the existing target once. Keep the GTK Flatpak solely in `alternatives`.
+- [x] **Verify** that either ID or both together yield one Krokiet selection. Assert the exact digest, path, source roles and 29 default IDs in the catalog suite. The intermediate inventory had 68 rows.
 
 ## Task 3. Add Fedora OpenJDK with JMODs
 

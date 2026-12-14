@@ -119,7 +119,6 @@ bottom cargo bottom
 cameractrls flatpak hu.irl.cameractrls
 conky dnf conky
 curtail flatpak com.github.huluti.Curtail
-czkawka flatpak com.github.qarmin.czkawka
 discord dnf discord
 flatseal flatpak com.github.tchx84.Flatseal
 foliate flatpak com.github.johnfactotum.Foliate
@@ -127,6 +126,7 @@ glow dnf glow
 goverlay dnf goverlay
 joplin flatpak net.cozic.joplin_desktop
 keepassxc dnf keepassxc
+krokiet cargo krokiet
 mangohud dnf mangohud
 metadata-cleaner flatpak io.gitlab.metadatacleaner.metadatacleaner
 micro dnf micro
@@ -165,9 +165,38 @@ jq -e '
 ' apps.json >/dev/null || fail "default repository requirements"
 reject 'package' '.apps[0].preferred = {type:"cargo", package:"--list"}'
 
+jq -e '
+  INDEX(.apps[]; .id) as $apps
+  | ($apps | has("czkawka") | not)
+    and $apps.krokiet.preferred == {type:"cargo", package:"krokiet"}
+    and $apps.krokiet.fallbacks == [{
+      type:"download", format:"binary", version:"12.0.2",
+      url:"https://github.com/qarmin/czkawka/releases/download/12.0.2/linux_krokiet_x86_64",
+      sha256:"070a32c7e43c58ce00db6b288ab7a8284ba767e83cfd02ab1366f0c80f49ed0f",
+      root:"data-bin", path:"linux_krokiet_x86_64"
+    }]
+    and $apps.krokiet.alternatives == [{
+      type:"flatpak", appId:"com.github.qarmin.czkawka", remote:"flathub", scope:"system"
+    }]
+    and all(.apps[] | select(.id != "krokiet"); (.fallbacks // []) == [])
+' apps.json >/dev/null || fail "Krokiet source roles"
+
+for selection in '["czkawka"]' '["krokiet"]' '["czkawka","krokiet"]'; do
+    [[ $(jq -c -f scripts/resolve-app-ids.jq <<<"$selection") == '["krokiet"]' ]] ||
+        fail "could not resolve $selection"
+done
+selection='["steam","krokiet","joplin","czkawka","steam"]'
+[[ $(jq -c -f scripts/resolve-app-ids.jq <<<"$selection") == '["steam","krokiet","joplin"]' ]] ||
+    fail "selection order or duplicates"
+for invalid in '"czkawka"' '[null]' '["--all"]'; do
+    if jq -f scripts/resolve-app-ids.jq <<<"$invalid" >/dev/null 2>&1; then
+        fail "accepted invalid selection $invalid"
+    fi
+done
+
 desktop_apps='authenticator beekeeper-studio cpu-x datagrip flatsweep
 freefilesync gear-lever gpu-screen-recorder hardware-probe helium intellij-idea
-krokiet losslesscut mornye opera postman protonup-qt rapidraw stremio-service
+losslesscut mornye opera postman protonup-qt rapidraw stremio-service
 tagger thorium ungoogled-chromium warehouse z-library zoom'
 developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
 graalvm jdk-11 pipx poetry tidal-dl vscode zoxide'
@@ -183,7 +212,6 @@ jq -e '
     and $apps["protonup-qt"].preferred.appId == "net.davidotek.pupgui2"
     and $apps.losslesscut.preferred.appId == "no.mifi.losslesscut"
     and any($apps.losslesscut.alternatives[]; .path == "appimages/losslesscut.appimage")
-    and $apps.krokiet.preferred.path == "linux_krokiet_x86_64"
     and $apps.helium.preferred.type == "file"
     and $apps.mornye.preferred.type == "file"
     and all("freefilesync","postman","zoom","ungoogled-chromium","datagrip","intellij-idea";
