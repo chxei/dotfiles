@@ -21,7 +21,7 @@ def proposal:
   else source_label end;
 
 def prerequisites:
-  if .type == "dnf" then ["dnf5"]
+  if .type == "dnf" then ($dnf_tools | split(" "))
   elif .type == "download" then
     ($download_tools | split(" ")) +
       (if .format == "archive" then ["python3"]

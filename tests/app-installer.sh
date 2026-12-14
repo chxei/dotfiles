@@ -11,7 +11,7 @@ fail() {
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work"/{bin,project/scripts,home}
-cp scripts/*.jq scripts/app-*.sh scripts/extract-app.py "$work/project/scripts/"
+cp scripts/*.jq scripts/app-*.sh scripts/*.py "$work/project/scripts/"
 cp apps.json "$work/full.json"
 cd "$work"
 catalog=project/apps.json
@@ -24,7 +24,7 @@ echo "$0 $*" >>"$HOME/unsafe"
 exit 2
 SH
 chmod +x bin/forbidden
-for tool in sudo pkexec dnf dnf5 cargo curl wget sha256sum pipx flock mktemp mount dialog; do
+for tool in sudo pkexec dnf dnf5 python3 cargo curl wget sha256sum pipx flock mktemp mount dialog; do
     ln -s forbidden "bin/$tool"
 done
 cat >bin/flatpak <<'SH'
@@ -178,6 +178,10 @@ cat >bin/rpm <<'SH'
 echo "$0 $*" >>"$HOME/calls"
 if [[ $1 == -qa && $2 == --qf ]]; then
     cat "$HOME/../rpms"
+elif [[ $1 == -q && $2 == --qf && $3 == '%{NEVRA}\n' && $4 == -- ]]; then
+    while IFS=$'\t' read -r package build; do
+        if [[ $package == "$5" ]]; then echo "$build"; fi
+    done <"$HOME/../rpms"
 elif [[ $1 == -qf && $4 == -- ]]; then
     echo "file $5 is not owned by any package"
     exit 1
@@ -726,6 +730,7 @@ cat >"$catalog" <<'JSON'
 JSON
 mkdir -p opt/bin
 target='opt/bin/app tool'
+mv bin/python3 blocked-python
 preview 1 '' --defaults
 grep -Eq 'blocked.*missing python3' out || fail 'missing archive tool'
 apply_check 1 '' --defaults
@@ -815,5 +820,141 @@ for archive in good.tar.gz link.zip good.zip; do
     cmp bin/forbidden "$target" && [[ -x $target && ! -e opt/bin/setup.sh && ! -e opt/bin/package ]] &&
         grep -q 'download origin unverified' out || fail "archive contents: $archive"
     mv "$target" "saved-$archive"
+done
+
+# DNF5 and sudo are both fixtures. The only real RPM inventory belongs to
+# this disposable project, including the records the audit reads after apply.
+mv bin/python3 archive-python
+ln -s "$(command -v python3)" bin/python3
+mv bin/dnf5 blocked-dnf5
+mv bin/sudo blocked-sudo
+cat >bin/dnf5 <<'SH'
+#!/bin/bash
+set -eu
+echo "config $*" >>"$HOME/calls"
+[[ $* == '--no-plugins --cacheonly --dump-repo-config='* ]] ||
+    { echo "$*" >>"$HOME/unsafe"; exit 2; }
+cat "$HOME/config"
+SH
+cat >bin/sudo <<'SH'
+#!/bin/bash
+set -eu
+echo "resolve $*" >>"$HOME/calls"
+[[ $* == 'LC_ALL=C DNF5_FORCE_INTERACTIVE=1 DNF5_FORCE_COLUMNS=512 dnf5 --no-plugins --quiet '* ]] ||
+    { echo "$*" >>"$HOME/unsafe"; exit 2; }
+package=${!#}
+repo=$(<"$HOME/repo")
+mode=$(<"$HOME/transaction")
+dependency=updates
+case $mode in
+    substitute) package=provider ;;
+    wrongcase) package=${package,,} ;;
+    outside) repo=outside ;;
+    dependency) dependency=outside ;;
+    appeared) printf 'ShellCheck\tShellCheck-1-2.x86_64\n' >>"$HOME/../rpms" ;;
+    changed) : >"$HOME/config" ;;
+    cancel) kill -TERM "$(<"$HOME/pid")" ;;
+    key) printf 'Import key? [y/N]: '; read -r reply && echo key >>"$HOME/unsafe"; exit 1 ;;
+    interrupt) exit 130 ;;
+    deny) exit 1 ;;
+esac
+printf 'Package     Arch   Version Repository   Size\nInstalling:\n %s x86_64 0:1-2 %s 1.0 MiB\n' "$package" "$repo"
+echo 'Installing dependencies:'
+echo " library noarch 1:2-3 $dependency 25.3 KiB"
+case $mode in
+    remove|upgrade|downgrade) echo "$mode:"; echo ' data noarch 0:2-3 fedora 42.2 KiB' ;;
+esac
+printf '\nTransaction Summary:\n Installing:  2 packages\n\n\033[?25hIs this ok [y/N]: ' >&2
+read -r reply && [[ $reply == y ]] || exit 1
+echo "commit $package" >>"$HOME/calls"
+if read -r extra; then echo "extra approval" >>"$HOME/unsafe"; exit 2; fi
+case $mode in
+    failed) exit 1 ;;
+    wrong-origin) repo=outside ;;
+    empty) exit 0 ;;
+esac
+build=$package-1-2.x86_64
+if [[ $mode == wrong-build ]]; then build=$package-2-2.x86_64; fi
+printf '%s\t%s\n' "$package" "$build" >>"$HOME/../rpms"
+printf '"%s" = {from_repo = "%s"}\n' "$build" "$repo" >>"$HOME/../origins"
+SH
+chmod +x bin/dnf5 bin/sudo
+repo_config() {
+    printf '======== "%s" repository configuration: ========\n' "$1"
+    printf 'baseurl = %s\nmetalink = %s\nmirrorlist\n' "${3:-}" "$2"
+    printf 'enabled = 1\ngpgcheck = 1\npkg_gpgcheck = 1\nsslverify = 1\n'
+}
+{
+    repo_config fedora 'https://mirrors.fedoraproject.org/metalink?repo=fedora-45&arch=x86_64'
+    repo_config updates 'https://mirrors.fedoraproject.org/metalink?repo=updates-released-f45&arch=x86_64'
+} >fedora-config
+cp fedora-config home/config
+reset_rpms() {
+    : >rpms
+    printf 'version = "1.0"\n\n[nevras]\n' >origins
+    echo normal >home/transaction
+    echo updates >home/repo
+}
+reset_rpms
+jq '.apps |= map(select(.id | IN("qalc","shellcheck","jdk-latest","keepassxc")))' full.json >"$catalog"
+apply_check 0 '["qalc","shellcheck"]'
+[[ $(grep '^commit' home/calls) == $'commit qalculate\ncommit ShellCheck' ]] &&
+    grep -Eq '^Qalculate! CLI .*installed.*qalculate.*updates' out || fail 'Fedora targets'
+options='--setopt=color=never --setopt=assumeyes=0 --setopt=defaultyes=0 --setopt=tsflags= --setopt=*.gpgkey= --setopt=*.auto_import_local_keys=0 --setopt=*.pkg_gpgcheck=1 --setopt=*.sslverify=1 --setopt=*.skip_if_unavailable=0'
+dnf_request='resolve LC_ALL=C DNF5_FORCE_INTERACTIVE=1 DNF5_FORCE_COLUMNS=512 dnf5 --no-plugins --quiet'
+fedora_request="$dnf_request --repo=fedora,updates $options install --no-allow-downgrade --"
+[[ $(grep '^resolve' home/calls) == "$fedora_request qalculate"$'\n'"$fedora_request ShellCheck" ]] ||
+    fail 'unrestricted Fedora transaction'
+apply_check 0 '["qalc","shellcheck"]'
+! grep -Eq '^(config|resolve|commit)' home/calls || fail 'RPM rerun'
+reset_rpms
+echo fedora >home/repo
+apply_check 0 '["keepassxc","jdk-latest"]'
+[[ $(grep '^resolve' home/calls) == "$fedora_request keepassxc"$'\n'"$fedora_request java-latest-openjdk-jmods" ]] ||
+    fail 'host KeePassXC or JMODs'
+reset_rpms
+printf 'java-latest-openjdk-devel\tjava-latest-openjdk-devel-1-2.x86_64\n' >rpms
+apply_check 0 '["jdk-latest"]'
+[[ $(grep '^resolve' home/calls) == "$fedora_request java-latest-openjdk-jmods" ]] ||
+    fail 'JMODs with development tools'
+printf 'qalculate\tqalculate-1-2.x86_64\n' >>rpms
+echo '"qalculate-1-2.x86_64" = {from_repo = "outside"}' >>origins
+apply_check 0 '["jdk-latest","qalc"]'
+! grep -Eq '^(config|resolve|commit)' home/calls && grep -Eq 'skip.*qalculate.*outside' out ||
+    fail 'JMODs or name-only match'
+reset_rpms
+mv bin/sudo absent-sudo
+preview 1 '["qalc"]'
+grep -q 'blocked · missing sudo' out || fail 'missing sudo in preview'
+apply_check 1 '["qalc"]'
+! grep -q '^config' home/calls || fail 'missing sudo triggered DNF'
+mv absent-sudo bin/sudo
+for change in '/"updates"/,$d' 's/enabled = 1/enabled = 0/' 's/^gpgcheck = 1/gpgcheck = 0/' \
+    's/pkg_gpgcheck = 1/pkg_gpgcheck = 0/' 's/sslverify = 1/sslverify = 0/' \
+    's/fedoraproject.org/fake.invalid/' 's|^baseurl = $|baseurl = https://fake.invalid|'; do
+    sed "$change" fedora-config >home/config
+    apply_check 1 '["qalc"]'
+    ! grep -q '^resolve' home/calls || fail "accepted repo configuration $change"
+done
+for mode in substitute wrongcase outside dependency deny remove upgrade downgrade key appeared changed cancel interrupt; do
+    reset_rpms
+    cp fedora-config home/config
+    echo "$mode" >home/transaction
+    if [[ $mode == cancel || $mode == interrupt ]]; then
+        apply_check 2 '["shellcheck","qalc"]'
+        grep -q 'qalc).*unprocessed' out || fail "continued after $mode"
+    else
+        apply_check 1 '["shellcheck"]'
+        grep -q 'blocked' out || fail "missing blocked outcome for $mode"
+    fi
+    [[ $(grep '^resolve' home/calls) == "$fedora_request ShellCheck" ]] &&
+        ! grep -q '^commit' home/calls || fail "unsafe DNF approval or retry for $mode"
+done
+for mode in failed empty wrong-origin wrong-build; do
+    reset_rpms
+    echo "$mode" >home/transaction
+    apply_check 1 '["shellcheck"]'
+    [[ $(grep '^commit' home/calls) == 'commit ShellCheck' ]] &&
+        grep -Eq 'shellcheck\).*review' out || fail "unverified transaction $mode"
 done
 echo 'Installer checks passed'

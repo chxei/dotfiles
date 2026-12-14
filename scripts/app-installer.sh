@@ -67,18 +67,20 @@ audit() {
 }
 
 download_tools=(curl sha256sum realpath mktemp chmod ln rm rmdir)
+dnf_tools=(dnf5 sudo python3 rpm)
 decisions() {
     local apps=$1 mode=$2
     shift 2
     printf '%s\n' "$report" |
-        jq -crs --argjson selected "$apps" --argjson apply "$mode" --arg download_tools "${download_tools[*]}" \
+        jq -crs --argjson selected "$apps" --argjson apply "$mode" \
+            --arg download_tools "${download_tools[*]}" --arg dnf_tools "${dnf_tools[*]}" \
             -f scripts/app-installer.jq --args "$@"
 }
 
 if (( ! apply )); then
     audit
     available=()
-    for tool in dnf5 flatpak cargo go npm pipx rpm python3 "${download_tools[@]}"; do
+    for tool in flatpak cargo go npm pipx "${dnf_tools[@]}" "${download_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
     decisions "$selected" false "${available[@]}"
@@ -326,6 +328,47 @@ install_download() {
     return 1
 }
 
+install_dnf() {
+    local source=$1 package method tool pid input output build repo actual status=0 approved=0
+    for tool in "${dnf_tools[@]}"; do
+        if ! command -v "$tool" >/dev/null; then
+            printf '%s · blocked · missing %s\n' "$label" "$tool"
+            return 1
+        fi
+    done
+    package=$(jq -r '.package' <<<"$source") || fatal 'invalid package'
+    method="dnf $package"
+    check_catalog
+    attempting=1
+    printf '  Attempt · %s\n' "$method"
+    coproc DNF { LC_ALL=C exec python3 -ISB scripts/dnf-transaction.py "$source"; }
+    pid=$DNF_PID input=${DNF[1]} output=${DNF[0]}
+    if IFS=$'\t' read -r build repo <&"$output"; then
+        check_app
+        if (( ! cancelled )) && jq -e '.missing == true' <<<"$evidence" >/dev/null; then
+            printf '  Resolved · %s (%s)\n' "$build" "$repo"
+            printf 'install\n' >&"$input" && approved=1
+        fi
+    fi
+    exec {input}>&-
+    wait "$pid" || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    attempting=0
+    if (( ! approved )); then
+        printf '%s · blocked · %s · %s\n' "$label" "$method" "$observation"
+        return 1
+    fi
+    if (( status == 0 )) && actual=$(rpm -q --qf '%{NEVRA}\n' -- "$package") &&
+        [[ $actual == "$build" ]] && jq -e --arg package "$package" --arg repo "$repo" '
+            .copy.source == {type:"dnf",$package,$repo}' <<<"$evidence" >/dev/null; then
+        printf '%s · installed · %s · %s\n' "$label" "$build" "$observation"
+        return 0
+    fi
+    printf '%s · review · %s exited %d · %s\n' "$label" "$method" "$status" "$observation"
+    return 1
+}
+
 apply_app() {
     local methods source type result tried=0
     methods=$(jq -c '.preferred, .fallbacks[]?' <<<"$app") || fatal 'invalid sources'
@@ -346,6 +389,7 @@ apply_app() {
         type=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
         case $type in
             cargo) install_cargo "$source"; result=$? ;;
+            dnf) install_dnf "$source"; result=$? ;;
             download) install_download "$source"; result=$? ;;
             *) printf '%s · blocked · %s installation unavailable\n' "$label" "$type"; return 1 ;;
         esac

@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Verified downloads ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+DNF transactions in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -90,9 +90,9 @@ All three offline suites passed. After a simulated clean Cargo failure, Krokiet 
 ### Review after Tasks 6–7
 
 - [x] Inspect fixture request counts, checksums, final permissions and staging cleanup on success, failure and interruption. Compare a verified fallback with an unverified preferred download.
-- [ ] Review the download and archive results with the user before starting DNF transactions.
+- [x] Review the download and archive results with the user before starting DNF transactions.
 
-**Current behavior.** Preview is the default. With `--apply`, the installer can install Cargo crates and verified GitHub binaries, AppImages and archive members. Krokiet's binary is the only download in the approved catalog. The destination directory must already be writable and support hard links. RPM downloads remain blocked until Task 10.
+**Behavior at the download checkpoint.** Preview is the default. With `--apply`, the installer can install Cargo crates and verified GitHub binaries, AppImages and archive members. Krokiet's binary is the only download in the approved catalog. The destination directory must already be writable and support hard links. RPM downloads remain blocked until Task 10.
 
 **Archive checks.** The archive reader uses Python 3's standard library, already included in [Fedora setup](../scripts/preSetup.sh). It inspects TAR and ZIP entries and streams one regular file into private staging. The offline tests confirmed the published bytes matched the selected member. Corrupt bytes never reached the extractor. Unsafe siblings, ambiguous names and a competing destination prevented publication.
 
@@ -100,11 +100,15 @@ All three suites, both installer syntax checks and whitespace checks passed. Tes
 
 ## Task 8. Restrict Fedora transactions
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `scripts/dnf-transaction.py`, `tests/app-installer.sh`.
 
-- [ ] Check effective configuration, enabled state, trusted origin and package signature enforcement before using DNF5. For `repo: fedora` and omitted `repo`, constrain the full transaction to Fedora and Updates. Prevent key imports, repository changes, substitutions, removals, upgrades and downgrades.
-- [ ] Request one exact, case-sensitive name. Let DNF resolve dependencies. Verify the installed build, permitted origin and fresh audit evidence. Keep name-only matching for existing copies without a required repo.
-- [ ] **Verify** `qalc` → `qalculate`, `ShellCheck`, two unrelated Fedora targets and a competing provider or dependency. Expect one request for `java-latest-openjdk-jmods` with or without an existing development package, zero when JMODs are present. Keep KeePassXC on the host RPM.
+- [x] Check effective configuration, enabled state, trusted origin and package signature enforcement before using DNF5. For `repo: fedora` and omitted `repo`, constrain the full transaction to Fedora and Updates. Prevent key imports, repository changes, substitutions, removals, upgrades and downgrades.
+- [x] Request one exact, case-sensitive name. Let DNF resolve dependencies. Verify the installed build, permitted origin and fresh audit evidence. Keep name-only matching for existing copies without a required repo.
+- [x] **Verify** `qalc` → `qalculate`, `ShellCheck`, two unrelated Fedora targets and a competing provider or dependency. Expect one request for `java-latest-openjdk-jmods` with or without an existing development package, zero when JMODs are present. Keep KeePassXC on the host RPM.
+
+All three offline suites, both Bash syntax checks and whitespace checks passed. The installer checked effective Fedora 45 repository settings before resolution and again at the confirmation prompt. Only the inspected DNF5 transaction could receive a single approval after a fresh audit. Disabled channels, a changed source, other actions, a competing copy or a key prompt received none. Mismatched builds and origins required review.
+
+The parser also matched a real DNF5 plan for `micro` in a disposable install root using cached metadata. Closed input declined the transaction. No elevated operation ran.
 
 ## Task 9. Restrict third-party repositories
 
