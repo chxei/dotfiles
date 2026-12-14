@@ -18,6 +18,16 @@ cp full.json project/apps.json
 for tool in bash dirname jq mv; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
+cat >bin/forbidden <<'SH'
+#!/bin/bash
+printf '%s\n' "$0 $*" >>"$HOME/forbidden"
+exit 2
+SH
+chmod +x bin/forbidden
+for target in bin/{sudo,pkexec,curl,wget,dnf,dnf5,flatpak,rpm,cargo,go,npm,pipx} \
+    project/{apps,setup}.sh project/scripts/{app-audit,restore,appsSetup,preSetup,miscSetup,postSetup}.sh; do
+    ln -s "$work/bin/forbidden" "$target"
+done
 
 cat >bin/dialog <<'SH'
 #!/bin/bash
@@ -69,6 +79,9 @@ if (( $# )); then
     printf 'apply results\n'
     printf 'apply diagnostic\n' >&2
     exit "$APPLY"
+fi
+if [[ ${LONG_PREVIEW:-} ]]; then
+    for row in {1..40}; do printf 'Preview row %d\n' "$row"; done
 fi
 printf 'preview report\n'
 printf 'installer diagnostic\n' >&2
@@ -127,6 +140,7 @@ check_preview() {
 
 touch home/{calls,dialog,input,rows,prompt}
 initial_files=$(find project home | sort)
+sha256sum project/*.* project/scripts/* >initial.sha256
 run_menu 0 defaults
 check_preview "$(jq -c '[.apps[] | select(.default) | .id]' full.json)"
 [[ $(<home/prompt) != *'need review'* ]] || fail 'unexpected warning'
@@ -234,6 +248,84 @@ status=0
 bash project/scripts/restore-menu.sh </dev/null >out 2>err || status=$?
 [[ $status == 2 && $(<err) == *terminal* ]] || fail 'noninteractive input'
 
+# Exercise real key bindings without giving the menu a live installer.
+mv bin/dialog simulated-dialog
+ln -s "$(command -v dialog)" bin/dialog
+env -i HOME="$work/home" PATH="$work/bin" TERM=xterm-256color LC_ALL=C.UTF-8 LONG_PREVIEW=1 \
+    DIALOGOPTS='--no-cancel --visit-items' DIALOG_CANCEL=0 DIALOG_ESC=0 DIALOG_OK=1 \
+    "$(command -v python3)" - <<'PY'
+import json, os, re, select, subprocess, termios, time
+from pathlib import Path
+
+apps = json.loads(Path('full.json').read_text())['apps']
+defaults = [app['id'] for app in apps if app['default']]
+last = [app['id'] for app in apps if app['preferred']['type'] != 'file'][-1]
+calls, inputs = Path('home/calls'), Path('home/input')
+
+def session(action, preview=0, toggle_last=False):
+    calls.write_text('')
+    inputs.write_text('')
+    master, slave = os.openpty()
+    termios.tcsetwinsize(slave, (24, 80))
+    proc = subprocess.Popen(['bash', 'project/scripts/restore-menu.sh'],
+                            env=dict(os.environ, PREVIEW=str(preview), APPLY='0'),
+                            stdin=slave, stdout=slave, stderr=subprocess.PIPE)
+
+    def wait_for(*texts):
+        # Wait for rendered text, independent of timing and terminal colors.
+        data = b''
+        deadline = time.monotonic() + 5
+        while select.select([master], [], [], max(0, deadline - time.monotonic()))[0]:
+            data += os.read(master, 8192)
+            screen = re.sub(rb'\x1b(?:\[[0-?]*[ -/]*[@-~]|\([A-Z0-9]|[=>])', b'', data)
+            if all(text in screen for text in texts):
+                return screen
+        raise AssertionError((action, texts, screen if data else b''))
+
+    try:
+        wait_for(b'Cancel')
+        if action == 'cancel':
+            os.write(master, b'\x1b')
+        else:
+            selected = defaults
+            if toggle_last:
+                os.write(master, b'\x1bOF')  # xterm End
+                wait_for(last.encode())
+                os.write(master, b' ')
+                selected = [item for item in defaults if item != last] if last in defaults else defaults + [last]
+            os.write(master, b'\r')
+            report = wait_for(b'Press Enter')
+            assert report.count(b'Preview row ') == 40 and b'Install eligible' not in report
+            assert calls.read_text() == '0\n'
+            os.write(master, b'\r')
+            prompt = wait_for(b'No', b'Install eligible', b'eligibility')
+            assert (b'need review' in prompt) == (preview == 1)
+            os.write(master, {'decline': b'\r', 'escape': b'\x1b', 'install': b'\t\r'}[action])
+
+        assert proc.wait(timeout=5) == (0 if action == 'install' else preview)
+        if action == 'cancel':
+            assert not calls.read_bytes() and not inputs.read_bytes()
+            return
+        install = action == 'install'
+        assert calls.read_text() == ('0\n1\n--apply\n' if install else '0\n')
+        assert [json.loads(line) for line in inputs.read_text().splitlines()] == [selected] * (2 if install else 1)
+        assert proc.stderr.read() == b'installer diagnostic\n' + (b'apply diagnostic\n' if install else b'')
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait()
+        os.close(slave)
+        os.close(master)
+
+session('cancel')
+session('install', preview=1, toggle_last=True)
+session('decline', preview=1)
+session('escape')
+session('install')
+PY
+
+[[ ! -e home/forbidden ]] || fail "unexpected command: $(<home/forbidden)"
+sha256sum --check --quiet initial.sha256 || fail 'project inputs changed'
 [[ $(find project home | sort) == "$initial_files" ]] || fail 'unexpected files left in project or home'
 
 echo 'Restore menu preview, confirmation and cancellation tests passed'

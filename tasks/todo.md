@@ -45,11 +45,15 @@ Real `dialog` 1.3-20250116 at 80×24 with a recording installer confirmed that C
 
 **Dependencies** — 3. **Scope** — S. **Files** — `tests/restore-menu.sh`, `scripts/restore-menu.sh` if adjustments are needed.
 
-- [ ] Exercise real `dialog` at 80×24 against the recording installer. Reach the final row, toggle with Space, preview more than a screen of output and read it before continuing. Confirm Enter on **No** declines, Esc works at both widgets and explicit **Install** reaches the recorder exactly once for apply.
-- [ ] Repeat from a different directory and start a second session. Confirm fresh defaults, preserved diagnostics and unchanged project inputs. Trap direct audit, manager, network, elevation and legacy script calls.
-- [ ] **Verify** the [five acceptance groups](../spec/SPEC-restore-menu.md#testing-strategy-and-success-criteria). Record terminal observations separately from simulated responses and identify any behavior that could not be exercised.
+- [x] Exercise real `dialog` at 80×24 against the recording installer. Reach the final row, toggle with Space, preview more than a screen of output and read it before continuing. Confirm Enter on **No** declines, Esc works at both widgets and explicit **Install** reaches the recorder exactly once for apply.
+- [x] Repeat from a different directory and start a second session. Confirm fresh defaults, preserved diagnostics and unchanged project inputs. Trap direct audit, manager, network, elevation and legacy script calls.
+- [x] **Verify** the [five acceptance groups](../spec/SPEC-restore-menu.md#testing-strategy-and-success-criteria). Record terminal observations separately from simulated responses and identify any behavior that could not be exercised.
+
+**Keyboard checks on 14 December 2026.** Five sessions used real `dialog` in an 80×24 pseudo-terminal from outside the test checkout. End reached `zoxide` and Space added it to the 29 defaults. The full 40-line report appeared before the pause. Enter on **No** preserved preview status 1. Esc at the checklist made no calls and Esc at confirmation stopped after preview. Explicit **Install** sent one `--apply` request with the exact preview IDs for both the 30-app selection and the original 29 defaults in a fresh session.
 
 ### Final review
 
-- [ ] Record the offline results, the keyboard checks and the limits of simulated installation.
+- [x] Record the offline results, the keyboard checks and the limits of simulated installation.
 - [ ] Review the completed restore menu with the user.
+
+**14 December 2026.** The [offline suite](../tests/restore-menu.sh), both Bash syntax checks and `git diff --check` passed. All five acceptance groups passed against the recording installer. Diagnostics remained separate, project checksums stayed unchanged and no selections were saved. No forbidden commands ran. Live inventory checks, authentication, downloads and installations were outside this menu test.

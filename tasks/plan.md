@@ -1,6 +1,6 @@
 # Fedora application restore menu implementation plan
 
-Approved on 14 December 2026 · [Approved restore menu V1](../spec/SPEC-restore-menu.md) · [Checklist](todo.md) · [Reviewed installer V1](installer-v1/todo.md#final-review)
+Approved on 14 December 2026 · [Restore menu ready for final review](todo.md#final-review) · [Approved restore menu V1](../spec/SPEC-restore-menu.md) · [Reviewed installer V1](installer-v1/todo.md#final-review)
 
 ## User flow
 
@@ -39,7 +39,7 @@ Each task extends the same Bash entry point and offline suite. Complete them in 
 
 ## Verification
 
-After plan approval, start each task with a focused failing case in `tests/restore-menu.sh`. Follow the [existing test pattern](../tests/app-installer.sh) with a temporary project, isolated home and restricted command path. Copy the real catalog and validator. Substitute a recording installer at the expected path in the temporary project and simulate dialog responses. For keyboard checks, use real `dialog` in an 80×24 terminal with that same recording installer.
+The [offline suite](../tests/restore-menu.sh) follows the [existing test pattern](../tests/app-installer.sh) with a temporary project, isolated home and restricted command path. It copies the real catalog and validator and substitutes a recording installer. The suite uses Python 3’s standard library to drive a pseudo-terminal with simulated dialog responses and then real `dialog` at 80×24. The [menu](../scripts/restore-menu.sh) itself uses Bash, jq and `dialog`.
 
 Run from the repository root after each increment. No build step is required.
 
