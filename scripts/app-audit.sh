@@ -95,10 +95,27 @@ flatpak_inventory() {
     done <<<"$ids"
 }
 
-# Use stat's diagnostic to distinguish absence from denied access and I/O errors.
-# Follow links for device/inode identity. Never run a target or its interpreter.
+# Read the shebang without launching the target or its interpreter.
+inspect_interpreter() {
+    local header='' interpreter info
+    IFS= read -r -n 256 -d '' header <"$1" || :
+    [[ $header =~ ^#![[:blank:]]*(/[^[:space:]]+) ]] || return 0
+    interpreter=${BASH_REMATCH[1]}
+    if ! info=$(LC_ALL=C stat -L -- "$interpreter" 2>&1); then
+        if [[ $info == *': No such file or directory' ]]; then
+            problem="missing interpreter $interpreter"
+        else
+            error='cannot inspect interpreter'
+        fi
+    elif [[ ! -f $interpreter || ! -x $interpreter ]]; then
+        problem="interpreter not executable $interpreter"
+    fi
+}
+
+# Follow links for device/inode identity. Use stat's diagnostic to distinguish
+# absence from denied access and I/O errors.
 inspect_file() {
-    local path=$1 info header='' interpreter LC_ALL=C
+    local path=$1 info LC_ALL=C
     identity='' problem='' error=''
     if ! info=$(LC_ALL=C stat -Lc '%d:%i' -- "$path" 2>&1); then
         if [[ $info != *': No such file or directory' ]]; then
@@ -116,19 +133,7 @@ inspect_file() {
     elif [[ ! -r $path ]]; then
         error='cannot read executable header'
     else
-        IFS= read -r -n 256 -d '' header <"$path" || :
-        if [[ $header =~ ^#![[:blank:]]*(/[^[:space:]]+) ]]; then
-            interpreter=${BASH_REMATCH[1]}
-            if ! info=$(LC_ALL=C stat -L -- "$interpreter" 2>&1); then
-                if [[ $info == *': No such file or directory' ]]; then
-                    problem="missing interpreter $interpreter"
-                else
-                    error='cannot inspect interpreter'
-                fi
-            elif [[ ! -f $interpreter || ! -x $interpreter ]]; then
-                problem="interpreter not executable $interpreter"
-            fi
-        fi
+        inspect_interpreter "$path"
     fi
 }
 

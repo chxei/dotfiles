@@ -165,6 +165,23 @@ check_app() {
     observation=$(jq -r '.text, (.gaps[]? | "  " + .)' <<<"$evidence") || fatal 'invalid evidence'
 }
 
+# Refresh the evidence even after a failed or interrupted manager command.
+recheck_after_command() {
+    local status=$1
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+}
+
+audit_confirms_absence() {
+    jq -e '.missing == true' <<<"$evidence" >/dev/null
+}
+
+review_attempt() {
+    local method=$1 status=$2 reason=$3
+    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
+    return 1
+}
+
 verify_cargo() {
     # The audit checks the recorded executables. Also tie that evidence to
     # the exact attempted crate and root, including crates with renamed bins.
@@ -235,8 +252,7 @@ install_cargo() {
     cargo install --locked --root "$root" --message-format=json "$package" </dev/null | cargo_build_result
     outcome=("${PIPESTATUS[@]}")
     status=${outcome[0]}
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     attempting=0
     if (( status == 0 )); then
         if (( outcome[1] == 0 )) && verify_cargo "$source" "$root" "${existing[@]}"; then
@@ -248,14 +264,13 @@ install_cargo() {
         reason='cannot recheck installation files'
     elif [[ $before != "$after" ]]; then
         reason='installation files changed'
-    elif (( status == 101 && outcome[1] == 1 )) && jq -e '.missing' <<<"$evidence" >/dev/null; then
+    elif (( status == 101 && outcome[1] == 1 )) && audit_confirms_absence; then
         printf '  %s · clean build failure · unchanged installation files · %s\n' "$method" "$observation"
         return 3
     else
         reason='clean failure not confirmed'
     fi
-    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
-    return 1
+    review_attempt "$method" "$status" "$reason"
 }
 
 github_get() {
@@ -318,7 +333,7 @@ publish_payload() {
     fi
     check_app
     reason='installation evidence changed during staging'
-    jq -e '.missing == true' <<<"$evidence" >/dev/null || return 1
+    audit_confirms_absence || return 1
     reason='staged executable changed'
     [[ $(file_digest "$payload") == "$digest" ]] && chmod 0755 -- "$payload" || return 1
     check_catalog
@@ -403,7 +418,7 @@ install_download() {
     elif [[ $format == rpm ]]; then
         check_app
         reason='installation evidence changed during staging'
-        if jq -e '.missing == true' <<<"$evidence" >/dev/null; then
+        if audit_confirms_absence; then
             run_dnf "$source" "$payload" "$digest"
         fi
     else
@@ -447,15 +462,14 @@ run_dnf() {
     pid=$DNF_PID input=${DNF[1]} output=${DNF[0]}
     if IFS=$'\t' read -r build repo <&"$output"; then
         check_app
-        if (( ! cancelled )) && jq -e '.missing == true' <<<"$evidence" >/dev/null; then
+        if (( ! cancelled )) && audit_confirms_absence; then
             printf '  Resolved · %s (%s)\n' "$build" "$repo"
             printf 'install\n' >&"$input" && approved=1
         fi
     fi
     exec {input}>&-
     wait "$pid" || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     reason="dnf $package"
     if (( ! approved )); then
         return
@@ -499,8 +513,18 @@ trusted_flatpak_remote() {
     (( commits == 1 && summaries == 1 ))
 }
 
+verify_flatpak() {
+    local source=$1 scope=$2 remote=$3 ref=$4 installed info_status=0
+    jq -e --argjson source "$source" --arg ref "$ref" \
+        '.copy.source == $source and .copy.ref == $ref' <<<"$evidence" >/dev/null || return 1
+    trusted_flatpak_remote "$scope" "$remote" || return 1
+    installed=$(flatpak info "--$scope" --show-ref --show-origin "$ref" </dev/null) || info_status=$?
+    (( ! cancelled && info_status < 128 )) || fatal 'cancelled or interrupted'
+    (( info_status == 0 )) && [[ $installed == "$ref $remote" ]]
+}
+
 install_flatpak() {
-    local source=$1 fields scope remote id ref branch installed method status=0 info_status=0
+    local source=$1 fields scope remote id ref branch method status=0
     require_tools flatpak || return 1
     fields=$(jq -r '[.scope,.remote,.appId] | @tsv' <<<"$source") || fatal 'invalid Flatpak source'
     IFS=$'\t' read -r scope remote id <<<"$fields"
@@ -512,15 +536,14 @@ install_flatpak() {
     attempting=1
     printf '  Attempt · %s\n' "$method"
     ref=$(LC_ALL=C flatpak remote-info "--$scope" --app --show-ref "$remote" "$id" </dev/null) || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     branch=${ref##*/}
     if (( status )) || [[ $ref != "app/$id/x86_64/$branch" || ! $branch =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
         attempting=0
         printf '%s · blocked · %s · exact app unavailable · %s\n' "$label" "$method" "$observation"
         return 1
     fi
-    if ! jq -e '.missing == true' <<<"$evidence" >/dev/null || ! trusted_flatpak_remote "$scope" "$remote"; then
+    if ! audit_confirms_absence || ! trusted_flatpak_remote "$scope" "$remote"; then
         attempting=0
         printf '%s · blocked · %s · installation or remote changed · %s\n' "$label" "$method" "$observation"
         return 1
@@ -528,23 +551,14 @@ install_flatpak() {
     check_catalog
     (( ! cancelled )) || fatal 'cancelled'
     flatpak install "--$scope" --app --noninteractive "$remote" "$ref" </dev/null >&2 || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
-    if (( status == 0 )) && jq -e --argjson source "$source" --arg ref "$ref" \
-        '.copy.source == $source and .copy.ref == $ref' <<<"$evidence" >/dev/null &&
-        trusted_flatpak_remote "$scope" "$remote"; then
-        installed=$(flatpak info "--$scope" --show-ref --show-origin "$ref" </dev/null) || info_status=$?
-        (( ! cancelled && info_status < 128 )) || fatal 'cancelled or interrupted'
-        if (( info_status == 0 )) && [[ $installed == "$ref $remote" ]]; then
-            attempting=0
-            printf '%s · installed · %s · %s\n' "$label" "$observation" "$ref"
-            return 0
-        fi
+    recheck_after_command "$status"
+    if (( status == 0 )) && verify_flatpak "$source" "$scope" "$remote" "$ref"; then
+        attempting=0
+        printf '%s · installed · %s · %s\n' "$label" "$observation" "$ref"
+        return 0
     fi
     attempting=0
-    printf '%s · review · %s exited %d · installation could not be verified · %s\n' \
-        "$label" "$method" "$status" "$observation"
-    return 1
+    review_attempt "$method" "$status" 'installation could not be verified'
 }
 
 # Compare npm's published commands with the installed manifest. A string bin
@@ -593,10 +607,9 @@ install_npm() {
     printf '  Attempt · %s · %s\n' "$method" "$prefix"
     metadata=$(NODE_OPTIONS= npm view --global --json --ignore-scripts --no-update-notifier -- \
         "$package" name version bin </dev/null) || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     if (( status )) || ! manifest=$(npm_manifest "$package" <<<"$metadata") ||
-        ! jq -e '.missing == true' <<<"$evidence" >/dev/null || [[ $(npm_root) != "$root" ]] ||
+        ! audit_confirms_absence || [[ $(npm_root) != "$root" ]] ||
         ! npm_destination "$root" "$package"; then
         attempting=0
         printf '%s · blocked · cannot confirm npm package or prefix · %s\n' "$label" "$observation"
@@ -615,16 +628,13 @@ install_npm() {
     (( ! cancelled )) || fatal 'cancelled'
     NODE_OPTIONS= npm install --global --prefix "$prefix" --no-force --ignore-scripts --bin-links \
         --no-audit --no-fund --no-update-notifier -- "$package@$version" </dev/null >&2 || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     attempting=0
     if (( status == 0 )) && verify_npm; then
         printf '%s · installed · %s · version %s\n' "$label" "$observation" "$version"
         return 0
     fi
-    printf '%s · review · %s exited %d · installation could not be verified · %s\n' \
-        "$label" "$method" "$status" "$observation"
-    return 1
+    review_attempt "$method" "$status" 'installation could not be verified'
 }
 
 pipx_commands() {
@@ -723,22 +733,20 @@ install_pipx() {
     open_bin_stage || return 1
     printf '  Attempt · %s · %s\n' "$method" "$venv"
     PIPX_HOME=$root PIPX_BIN_DIR=$stage_name pipx install "$package" </dev/null >&2 || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     if (( status == 0 )) && publish_pipx; then verified=1; fi
     close_bin_stage
     if (( verified )); then
         printf '%s · installed · %s · launchers in %s\n' "$label" "$observation" "$bin"
         return 0
     fi
-    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
-    return 1
+    review_attempt "$method" "$status" "$reason"
 }
 
 publish_go() {
     local build linked=0
     reason='installation evidence changed during build'
-    jq -e '.missing == true' <<<"$evidence" >/dev/null || return 1
+    audit_confirms_absence || return 1
     reason='cannot verify staged Go executable'
     [[ -f $stage/$command && ! -L $stage/$command && -x $stage/$command ]] &&
         build=$(go_package "$stage/$command") && [[ $build == "$package" ]] || return 1
@@ -775,16 +783,14 @@ install_go() {
     printf '  Attempt · %s → %s\n' "$method" "$target"
     GOBIN=$stage_name GOENV=off GOWORK=off GOFLAGS= GOTOOLCHAIN=local \
         go install "$package@latest" </dev/null >&2 || status=$?
-    check_app
-    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    recheck_after_command "$status"
     if (( status == 0 )) && publish_go; then verified=1; fi
     close_bin_stage
     if (( verified )); then
         printf '%s · installed · %s\n' "$label" "$observation"
         return 0
     fi
-    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
-    return 1
+    review_attempt "$method" "$status" "$reason"
 }
 
 apply_app() {
@@ -797,7 +803,7 @@ apply_app() {
             pipx) manager_root=$(pipx_home) || fatal 'cannot locate pipx home' ;;
         esac
         check_app
-        if ! jq -e '.missing == true' <<<"$evidence" >/dev/null; then
+        if ! audit_confirms_absence; then
             if (( tried )); then
                 printf '%s · review · evidence changed before fallback · %s\n' "$label" "$observation"
                 return 1
@@ -810,15 +816,17 @@ apply_app() {
             return
         fi
         case $type in
-            npm) install_npm "$source" "$manager_root"; result=$? ;;
-            pipx) install_pipx "$source" "$manager_root"; result=$? ;;
-            go) install_go "$source"; result=$? ;;
-            cargo) install_cargo "$source"; result=$? ;;
-            dnf) install_dnf "$source"; result=$? ;;
-            flatpak) install_flatpak "$source"; result=$? ;;
-            download) install_download "$source"; result=$? ;;
+            npm) install_npm "$source" "$manager_root" ;;
+            pipx) install_pipx "$source" "$manager_root" ;;
+            go) install_go "$source" ;;
+            cargo) install_cargo "$source" ;;
+            dnf) install_dnf "$source" ;;
+            flatpak) install_flatpak "$source" ;;
+            download) install_download "$source" ;;
             *) printf '%s · blocked · %s installation unavailable\n' "$label" "$type"; return 1 ;;
         esac
+        result=$?
+        # Only a confirmed clean failure permits the next fallback.
         (( result == 3 )) || return "$result"
         tried=1
     done <<<"$methods"

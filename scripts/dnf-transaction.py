@@ -152,26 +152,30 @@ def transaction(source, local_url=None, artifact=None):
     confirm(command, package, targets, repos, artifact)
 
 
+def read_transaction_table(stream):
+    # Stop on any yes/no prompt so an unexpected question fails immediately.
+    pending = bytearray()
+    while not pending.endswith(b"[y/N]: "):
+        require(select.select([stream], [], [], 120)[0], "DNF confirmation timed out")
+        chunk = stream.read1(65536)
+        if not chunk:
+            break
+        pending.extend(chunk)
+        require(len(pending) <= 2**20, "oversized DNF transaction")
+
+    prompt = b"Is this ok [y/N]: "
+    require(pending.endswith(prompt), "DNF did not request transaction confirmation")
+    return pending.removesuffix(prompt).removesuffix(b"\x1b[?25h").decode()
+
+
 def confirm(command, package, targets, repos, artifact):
     # Inspect the pending operation itself. Never solve once for display
     # and run a second, potentially different transaction with assumeyes.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           stderr=subprocess.STDOUT) as process:
-        pending = bytearray()
         accept = False
         try:
-            prompt = b"Is this ok [y/N]: "
-            while not pending.endswith(prompt):
-                require(select.select([process.stdout], [], [], 120)[0], "DNF confirmation timed out")
-                chunk = process.stdout.read1(65536)
-                if not chunk:
-                    break
-                pending.extend(chunk)
-                require(len(pending) <= 2**20, "oversized DNF transaction")
-                if pending.endswith(b"[y/N]: "):
-                    break
-            require(pending.endswith(prompt), "DNF did not request transaction confirmation")
-            table = pending[:-len(prompt)].removesuffix(b"\x1b[?25h").decode()
+            table = read_transaction_table(process.stdout)
             build, repo = check_plan(table, package, targets, repos)
             require(artifact is None or build == artifact, "DNF did not select the verified RPM build")
             check_repos(repos)

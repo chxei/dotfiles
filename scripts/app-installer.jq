@@ -66,23 +66,30 @@ def copy_label:
   + (if .match == "unverified" then " (unverified)" else "" end)
   + (if .problems != [] then " (\(.problems | join(", ")))" else "" end);
 
+# A single RPM can confirm the transaction's origin even when the rest of
+# the evidence requires review. Only a healthy copy can verify an install.
+def found_decision:
+  (if (.copies | length) == 1 then .copies[0] else null end) as $single
+  | (.status != "found" or $single == null or .unchecked != [] or
+     .findings - ["different-source"] != [] or
+     $single.match == "unverified" or $single.problems != []) as $review
+  | {found:true, review:$review,
+     copy:(if $review then null else $single end),
+     rpm:(if $single.source.type == "dnf" then $single.source else null end),
+     text:([
+       (if $apply then empty else "skip" end),
+       (if $review then "review" else empty end),
+       "found \([.copies[] | copy_label] | join(", "))",
+       (.findings[] | if . == "legacy" then "legacy (migration review)" else . end)
+     ] | join(" · "))};
+
 def decision($app):
   if length != 1 then {text:"review · expected one audit row, found \(length)", review:true}
   elif (.[0] | valid_row($app) | not) then {text:"review · inconsistent audit row", review:true}
   else .[0]
   | if .status == "missing" and .copies == [] and .findings == [] and .unchecked == [] then
       {missing:true, text:"confirmed missing"}
-    elif .copies != [] then
-      (.status != "found" or (.copies | length) != 1 or .unchecked != [] or
-       .findings - ["different-source"] != [] or
-       any(.copies[]; .match == "unverified" or .problems != [])) as $review
-      | {found:true, review:$review, copy:(if $review then null else .copies[0] end),
-         rpm:(if (.copies | length) == 1 and .copies[0].source.type == "dnf"
-              then .copies[0].source else null end),
-         text:([(if $apply then empty else "skip" end), (if $review then "review" else empty end),
-          "found \([.copies[] | copy_label] | join(", "))",
-          (.findings[] | if . == "legacy" then "legacy (migration review)" else . end)]
-          | join(" · "))}
+    elif .copies != [] then found_decision
     else {text:"review · absence unconfirmed", review:true} end
     + {gaps:[.unchecked[] | "Unchecked \(.source | source_label) — \(.reason)"]}
   end;
