@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Installer ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Tested versions](../TESTED-VERSIONS.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Installer [reviewed on 14 December 2026](#final-review) · [Plan](plan.md) · [Approved specification](../../spec/SPEC-app-installer.md) · [Tested versions](../../TESTED-VERSIONS.md) · [Audit handoff](../audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -20,7 +20,7 @@ The catalog, audit and initial installer suites and both installer syntax checks
 
 - [x] Check the audit exit before parsing a single report. Handle exits 0 and 1 by selected row. Reject unusable reports as fatal. Skip any copy. Report review findings, unknown status and missing, conflicting or malformed rows without suppressing unrelated eligible selections.
 - [x] Show required repositories, scopes, manager targets, download details, conditional fallbacks in order and locally visible blockers. Label deferred remote checks. No locks, staging, privilege requests, selection files, transaction simulation or network in preview.
-- [x] **Verify** two identical previews of the [handoff fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) with all prerequisites. Expect eight proposals and 21 skips for defaults, seven skips when selecting the seven different sources, and unchanged inputs. Exercise exits 0, 1 and 2, legacy GTK, duplicate, dangling link, unknown origin, unavailable mount and a failed unrelated probe.
+- [x] **Verify** two identical previews of the [handoff fixture](../audit-v1/todo.md#task-10-verify-the-full-audit-offline) with all prerequisites. Expect eight proposals and 21 skips for defaults, seven skips when selecting the seven different sources, and unchanged inputs. Exercise exits 0, 1 and 2, legacy GTK, duplicate, dangling link, unknown origin, unavailable mount and a failed unrelated probe.
 
 ### Review after Tasks 1–2
 
@@ -29,7 +29,7 @@ The catalog, audit and initial installer suites and both installer syntax checks
 
 All three offline suites, Bash syntax checks and whitespace checks passed on 14 December 2026. The 66-row fixture produced 58 found apps and eight missing defaults. Both previews had identical output and probe logs. The tests found no unexpected commands or changed inputs. Incomplete Flatpak identities, duplicate rows and changed catalog data all prevented an install proposal for the affected app.
 
-Running `bash scripts/app-installer.sh --defaults` from the checkout, or using its absolute path elsewhere, previews the defaults. The read-only check from outside the checkout on `kfedora` exited 0 with eight proposals and 21 skips. The seven [different-source selections](audit-v1/todo.md#task-10-verify-the-full-audit-offline) were all skipped. The preview checks local evidence and tool availability. Remote availability, repository trust and release verification remain deferred. No installation path was enabled at this checkpoint.
+Running `bash scripts/app-installer.sh --defaults` from the checkout, or using its absolute path elsewhere, previews the defaults. The read-only check from outside the checkout on `kfedora` exited 0 with eight proposals and 21 skips. The seven [different-source selections](../audit-v1/todo.md#task-10-verify-the-full-audit-offline) were all skipped. The preview checks local evidence and tool availability. Remote availability, repository trust and release verification remain deferred. No installation path was enabled at this checkpoint.
 
 ## Task 3. Serialize apply runs
 
@@ -94,7 +94,7 @@ All three offline suites passed. After a simulated clean Cargo failure, Krokiet 
 
 **Behavior at the download checkpoint.** Preview is the default. With `--apply`, the installer can install Cargo crates and verified GitHub binaries, AppImages and archive members. Krokiet's binary is the only download in the approved catalog. The destination directory must already be writable and support hard links. RPM downloads remain blocked until Task 10.
 
-**Archive checks.** The archive reader uses Python 3's standard library, already included in [Fedora setup](../scripts/preSetup.sh). It inspects TAR and ZIP entries and streams one regular file into private staging. The offline tests confirmed the published bytes matched the selected member. Corrupt bytes never reached the extractor. Unsafe siblings, ambiguous names and a competing destination prevented publication.
+**Archive checks.** The archive reader uses Python 3's standard library, already included in [Fedora setup](../../scripts/preSetup.sh). It inspects TAR and ZIP entries and streams one regular file into private staging. The offline tests confirmed the published bytes matched the selected member. Corrupt bytes never reached the extractor. Unsafe siblings, ambiguous names and a competing destination prevented publication.
 
 All three suites, both installer syntax checks and whitespace checks passed. Tests used the real audit, checksums and filesystem operations in temporary directories with simulated Cargo and HTTP responses. Live GitHub access, TLS negotiation and installation on the workstation were not exercised.
 
@@ -133,7 +133,7 @@ On this workstation the effective configuration matched both Fedora channels, bo
 - [x] Inspect target and dependency sources separately. Demonstrate that no action can enable a disabled source, accept an untrusted key, remove a package or bypass verification.
 - [x] Review the DNF and local RPM results with the user before starting Flatpak.
 
-**Behavior at the DNF checkpoint.** DNF5 receives one exact package request or a verified local RPM. The [transaction helper](../scripts/dnf-transaction.py) checks the effective sources, then parses the pending C-locale plan before the installer can answer its confirmation prompt. Unrecognized output or actions block confirmation. No DNF failure authorizes a fallback.
+**Behavior at the DNF checkpoint.** DNF5 receives one exact package request or a verified local RPM. The [transaction helper](../../scripts/dnf-transaction.py) checks the effective sources, then parses the pending C-locale plan before the installer can answer its confirmation prompt. Unrecognized output or actions block confirmation. No DNF failure authorizes a fallback.
 
 **Local RPMs.** The helper copies the staged asset into a sealed Linux memory file, checks its SHA-256 again and requires `rpmkeys` to verify both signature and digests. RPM and DNF5 read the sealed bytes through the helper's open descriptor. The target must be the exact `x86_64` or `noarch` build from `@commandline`. Dependencies may only come from Fedora and Updates. A preferred download keeps the audit's unverified origin and requires review. The current catalog has no RPM downloads, so these cases use synthetic entries.
 
@@ -156,7 +156,7 @@ All three offline suites, syntax checks and whitespace checks passed. The fixtur
 
 **Dependencies** — 7, 9, 10, 11. **Scope** — S. **Files** — `tests/app-installer.sh`.
 
-- [x] Exercise the 29 defaults with the actual audit over changing temporary inventories. Check 15 DNF, 12 system Flathub and two Cargo preferences. In the [handoff case](audit-v1/todo.md#task-10-verify-the-full-audit-offline), expect eight verified installs, 21 skips and zero transactions on rerun.
+- [x] Exercise the 29 defaults with the actual audit over changing temporary inventories. Check 15 DNF, 12 system Flathub and two Cargo preferences. In the [handoff case](../audit-v1/todo.md#task-10-verify-the-full-audit-offline), expect eight verified installs, 21 skips and zero transactions on rerun.
 - [x] **Verify** all seven existing different-source selections produce zero attempts. Simulate an earlier transaction installing a later selection as a dependency and confirm the later selection is skipped.
 
 ### Review after Tasks 11–12
@@ -211,14 +211,14 @@ All three suites, catalog validation, Bash syntax and whitespace checks passed. 
 
 **Dependencies** — 1–15. **Scope** — S. **Files** — `scripts/app-installer.sh`, `tests/app-installer.sh`, `TESTED-VERSIONS.md`.
 
-- [x] Check all [seven acceptance groups](../spec/SPEC-app-installer.md#testing-strategy-and-success-criteria) with the complete inventory, reordered records and a renamed sample. Confirm 29 defaults, 25 opt-ins and 12 detection-only records. Keep all decisions independent of names, positions and saved state.
+- [x] Check all [seven acceptance groups](../../spec/SPEC-app-installer.md#testing-strategy-and-success-criteria) with the complete inventory, reordered records and a renamed sample. Confirm 29 defaults, 25 opt-ins and 12 detection-only records. Keep all decisions independent of names, positions and saved state.
 - [x] **Verify** exact stdout outcomes, stderr diagnostics, exits 0, 1 and 2, call counts and order. Compare fixture contents and Git status before and after the suite. Confirm no real network, elevation, application launch, setup script or host change.
-- [x] Create [TESTED-VERSIONS.md](../TESTED-VERSIONS.md) in the repository root. Record the exact versions of Bash, jq, Cargo, Go and every other dependency used by the installer and audit, along with the checks that passed for each version. Mark tools exercised only through simulations as unverified.
+- [x] Create [TESTED-VERSIONS.md](../../TESTED-VERSIONS.md) in the repository root. Record the exact versions of Bash, jq, Cargo, Go and every other dependency used by the installer and audit, along with the checks that passed for each version. Mark tools exercised only through simulations as unverified.
 
 ### Final review
 
 - [x] Record the full suite results and any limits of simulated transactions.
-- [ ] Review the installer with the user before moving on to the [restore menu](../spec/capability-map.md).
+- [x] Installer V1 marked as reviewed at the user's request on 14 December 2026. The [restore menu](../../spec/SPEC-restore-menu.md) can proceed.
 
 **14 December 2026.** Catalog validation, the catalog, audit and installer suites, Bash syntax checks and `git diff --check` passed. The tests left Git status and input checksums unchanged. Reversing the catalog and renaming Qalculate preserved the input order of all 54 installable IDs. Preview proposed eight and skipped 46. Including detection-only IDs stopped the entire selection before probing.
 

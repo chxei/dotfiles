@@ -1,6 +1,6 @@
 # Tested Fedora installer and audit dependencies
 
-Checked on 14 December 2026 on Fedora Linux 45 KDE, x86-64, kernel `7.3.8-300.fc45.x86_64`. The [catalog](tests/app-catalog.sh), [audit](tests/app-audit.sh) and [installer](tests/app-installer.sh) suites passed as an ordinary user. The [verification commands](tasks/plan.md#verification) run offline.
+Checked on 14 December 2026 on Fedora Linux 45 KDE, x86-64, kernel `7.3.8-300.fc45.x86_64`. The [catalog](tests/app-catalog.sh), [audit](tests/app-audit.sh) and [installer](tests/app-installer.sh) suites passed as an ordinary user. The [verification commands](tasks/installer-v1/plan.md#verification) run offline.
 
 These versions describe one working test environment. They do not set minimum versions or pin packages. The tables distinguish commands exercised directly from simulated operations. **No live installation, network download or privilege escalation was tested.**
 
