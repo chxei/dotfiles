@@ -448,16 +448,6 @@
       ]
     },
     {
-      "id": "poetry",
-      "name": "Poetry",
-      "default": false,
-      "preferred": { "type": "dnf", "package": "poetry" },
-      "alternatives": [
-        { "type": "pipx", "package": "poetry" },
-        { "type": "file", "root": "home", "path": ".local/bin/poetry" }
-      ]
-    },
-    {
       "id": "postman",
       "name": "Postman",
       "default": false,
@@ -503,15 +493,6 @@
       "preferred": { "type": "file", "root": "opt", "path": "chromium.org/thorium/thorium-browser" },
       "alternatives": [
         { "type": "dnf", "package": "thorium-browser" }
-      ]
-    },
-    {
-      "id": "tidal-dl",
-      "name": "tidal-dl",
-      "default": false,
-      "preferred": { "type": "pipx", "package": "tidal-dl" },
-      "alternatives": [
-        { "type": "file", "root": "home", "path": ".local/bin/tidal-dl" }
       ]
     },
     {

@@ -41,7 +41,7 @@ The 29 defaults come from the active entries in [`apps.sh`](../apps.sh) at Git r
 | Other installed Flatpaks | Include Authenticator, GPU Screen Recorder, Opera, Stremio Service, RapidRAW, Warehouse, Flatsweep, Gear Lever, LosslessCut and Tagger as opt-in entries. |
 | Other apps identified in the audit | Offer CPU-X, Hardware Probe, Beekeeper Studio and ProtonUp-Qt as opt-ins. Keep Thorium, Z-Library, Helium and Mornye detection-only until a suitable source is verified. |
 | Pending compatibility checks | Keep FreeFileSync, Postman, Zoom, Ungoogled Chromium, DataGrip and IntelliJ IDEA detection-only. Their local executables identify the apps. Other formats may be recognized during an audit but cannot be selected for installation. |
-| Developer tools | Offer VS Code, Antigravity, ChatGPT, Codex CLI, Angular CLI, cod, zoxide, 7zz, ADB, pipx, Poetry and tidal-dl as opt-ins. Keep Cursor Agent detection-only. |
+| Developer tools | Offer VS Code, Antigravity, ChatGPT, Codex CLI, Angular CLI, cod, zoxide, 7zz, ADB and pipx as opt-ins. Keep Cursor Agent detection-only. |
 | Java | Offer [latest OpenJDK with JMODs](SPEC-app-catalog-variants.md#fedora-openjdk) as one opt-in from Fedora with no fallback. DNF resolves its dependencies. GraalVM and JDK 11 remain detection-only. |
 
 When no verified installation method is available, use a local file as the preferred source. Listing a repository does not certify availability or authorize trusting its current configuration. Require package signature verification for vendor repositories. The inspected `antigravity-rpm` configuration had `gpgcheck=0` and needs correction before installation.
@@ -115,7 +115,7 @@ Target Fedora 45 KDE on x86-64 with the existing Bash 5 and jq 1.8 tools. The ca
 
 ## Commands
 
-Run these checks from the repository root. The catalog contains 29 defaults, 27 opt-in apps and 13 detection-only records.
+Run these checks from the repository root. The catalog contains 29 defaults, 25 opt-in apps and 13 detection-only records.
 
 ```bash
 jq -e -s -f scripts/validate-apps.jq apps.json
@@ -129,7 +129,7 @@ bash tests/app-catalog.sh
 
 Use Bash and jq with temporary fixtures. Cover every source type and each failure below. Tests must run as an ordinary user with no changes to the checkout or host packages.
 
-1. A valid catalog returns exit status zero. Verify all 69 identities and the 29 defaults, split into 15 DNF, 12 system Flathub and two Cargo selections.
+1. A valid catalog returns exit status zero. Verify all 67 identities and the 29 defaults, split into 15 DNF, 12 system Flathub and two Cargo selections.
 2. Reordering entries preserves every ID and its source order. Joplin appears once with both alternatives. Selecting Czkawka, Krokiet or both yields one Krokiet choice.
 3. Empty input, multiple JSON documents, duplicate app IDs, repeated source identities, unknown fields or types, missing required values and non-boolean defaults fail validation. Report a useful location and reason on standard error.
 4. Reject executable script fields, package options masquerading as names, absolute or parent-traversing relative paths, invalid repository or asset names and explicit release, URL or checksum fields. Treat all values as data.

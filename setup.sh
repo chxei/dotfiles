@@ -29,4 +29,3 @@ fi
 
 #todo emergency restory
 #todo git user name and mail
-#tidal-dl fix location

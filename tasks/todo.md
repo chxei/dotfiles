@@ -27,7 +27,7 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 
 - [x] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora without fallbacks. Keep GraalVM and JDK 11 detection-only.
 - [x] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
-- [x] **Verify** that validation is independent of app IDs, reordered data passes and the exact inventory has 29 defaults, 27 opt-ins and 13 detection-only entries.
+- [x] **Verify** that validation is independent of app IDs, reordered data passes and the exact inventory has 29 defaults, 25 opt-ins and 13 detection-only entries.
 
 ### Review after Tasks 1–3
 
@@ -89,11 +89,13 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 - [x] Run both suites and confirm no unknown source is silently counted as absent. Inspect the Joplin, Krokiet and Mornye rows.
 - [ ] Review duplicate and migration evidence with the user. Confirm that no probe launched an app or modified a file.
 
-On 14 December 2026 both suites and Bash syntax checks passed. The fixtures detected no app launches or changes to scripts, inventories or application files. The live terminal and JSON reports agreed on all 69 rows from outside the checkout. They found 59 apps, confirmed 8 missing defaults and left Angular CLI and Codex CLI unknown. Both exited 1 because npm and pipx checks remain pending. Poetry and tidal-dl have launchers with missing interpreters.
+On 14 December 2026 both suites and Bash syntax checks passed. The fixtures detected no app launches or changes to scripts, inventories or application files. Before the optional CLI cleanup, the live terminal and JSON reports agreed on all 69 rows from outside the checkout. They found 59 apps, confirmed 8 missing defaults and left Angular CLI and Codex CLI unknown. Both exited 1 because npm and pipx checks were pending.
 
 The audit found one standalone Krokiet binary and no legacy GTK Flatpak. Joplin, ADB, LosslessCut and Mornye each have two copies. One Mornye file lacks execute permission. Zoom's RPM and executable count once. Go build metadata identifies the local `cod` executable by its full package path.
 
 The Cargo probe uses `.crates2.json` under `CARGO_INSTALL_ROOT`, `CARGO_HOME` or `~/.cargo`. An absent root is empty. An existing root without readable, valid records is unchecked. The Go probe uses `go version -m -json` on catalog paths and candidates under `GOBIN` or the first `GOPATH` entry's `bin` directory, which defaults to `~/go/bin`.
+
+After removing two optional CLI tools, all 67 remaining records matched their previous contents. Both suites passed. The audit found 57 apps, confirmed 8 missing defaults and left only the two npm entries unchecked.
 
 ## Task 9. Recognize npm and pipx installations
 
@@ -101,7 +103,7 @@ The Cargo probe uses `.crates2.json` under `CARGO_INSTALL_ROOT`, `CARGO_HOME` or
 
 - [ ] Check global npm packages by full scoped name and pipx environments by normalized distribution name. Preserve manager identity. Distinguish unavailable metadata from an empty inventory.
 - [ ] Count a managed tool and its linked launcher once. Report a missing interpreter without running the tool or attempting repair.
-- [ ] **Verify** scoped npm lookalikes, equivalent pipx separators, malformed metadata and Poetry and tidal-dl fixtures with broken Python paths.
+- [ ] **Verify** scoped npm lookalikes, equivalent pipx separators, malformed metadata and pipx fixtures with broken Python paths.
 
 ## Task 10. Verify the full audit offline
 

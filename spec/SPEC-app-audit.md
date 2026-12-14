@@ -6,7 +6,7 @@ Approved on 14 December 2026 · [`app-audit` in the capability map](capability-m
 
 Before restoring my Fedora KDE workstation, I want to see which catalog apps are missing, installed another way, duplicated or visibly broken. For each finding, show the preferred source, the local evidence and anything the audit could not check. The future installer must be able to distinguish confirmed absence from uncertainty without parsing terminal text.
 
-Audit every logical app in [`apps.json`](../apps.json) once, in catalog order. After the Krokiet replacement and Fedora OpenJDK addition the inventory has 29 defaults, 27 opt-ins and 13 detection-only apps. Show missing defaults separately from absent optional apps. A preferred `file` means detection only, even when a packaged alternative exists. Take all source choices from the catalog. Never recalculate the installation priorities during an audit.
+Audit every logical app in [`apps.json`](../apps.json) once, in catalog order. The inventory has 29 defaults, 25 opt-ins and 13 detection-only apps. Show missing defaults separately from absent optional apps. A preferred `file` means detection only, even when a packaged alternative exists. Take all source choices from the catalog. Never recalculate the installation priorities during an audit.
 
 ## Commands
 
@@ -119,11 +119,11 @@ bash -n tests/app-audit.sh
 bash tests/app-audit.sh
 ```
 
-1. **Coverage.** The revised catalog yields 69 distinct rows and the three expected group counts. Reordering the catalog changes only row order. A smaller valid fixture works. Invalid input exits 2 before any probe.
+1. **Coverage.** The revised catalog yields 67 distinct rows and the three expected group counts. Reordering the catalog changes only row order. A smaller valid fixture works. Invalid input exits 2 before any probe.
 2. **Source differences.** A Foliate RPM alone is found with `different-source`. A user-only Joplin Flatpak differs from system Flathub. Test a wrong remote, a wrong required RPM repo, an unknown origin and an old build from another repo.
 3. **Duplicates.** A Flatpak plus a separate AppImage for Joplin or LosslessCut produces one row and two copies. Two distinct Mornye files, one non-executable, produce both `duplicate` and `broken`. An RPM owning `/opt/zoom/zoom` and a pipx tool linked from `~/.local/bin` each count once.
 4. **Identity.** A Krokiet binary alone satisfies the former Czkawka selection. Test Cargo alone, legacy GTK alone, both frontends, neither and an inaccessible data drive. Expect one row in each case. Test `qalculate`, `ShellCheck`, Cargo's `bottom`, scoped npm names, normalized pipx names and exact Go paths. A packaged alternative cannot make a detection-only app installable.
-5. **Failures.** Simulate Poetry and tidal-dl launchers with missing Python interpreters, a dangling symlink, an inaccessible directory, a failed manager and an unmounted drive. Verify the distinction between broken, missing and unknown, including the two Joplin cases above. Exercise all four download formats without fetching anything.
+5. **Failures.** Simulate pipx launchers with missing Python interpreters, a dangling symlink, an inaccessible directory, a failed manager and an unmounted drive. Verify the distinction between broken, missing and unknown, including the two Joplin cases above. Exercise all four download formats without fetching anything.
 6. **Repeatability and safety.** Compare terminal and JSON results and all three exit codes. Run twice from different working directories with a temporary home, controlled tool paths and no network. Fail on unexpected writes, app launches or installer calls. Verify unchanged catalog, checkout and fixture contents.
 7. **Fedora packages.** Verify that two unrelated packages from `updates` satisfy a `fedora` source. Check only the requested RPM. An installed dependency alone cannot satisfy the selection.
 

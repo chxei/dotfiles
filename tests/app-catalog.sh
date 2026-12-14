@@ -203,10 +203,10 @@ freefilesync gear-lever gpu-screen-recorder hardware-probe helium intellij-idea
 losslesscut mornye opera postman protonup-qt rapidraw stremio-service
 tagger thorium ungoogled-chromium warehouse z-library zoom'
 developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
-graalvm jdk-11 jdk-latest pipx poetry tidal-dl vscode zoxide'
+graalvm jdk-11 jdk-latest pipx vscode zoxide'
 jq -e --arg ids "$desktop_apps $developer_apps" '
   ([.apps[] | select(.default == false) | .id] | sort) == ([$ids | scan("\\S+")] | sort)
-  and ([.apps[] | select(.default == false and .preferred.type != "file")] | length == 27)
+  and ([.apps[] | select(.default == false and .preferred.type != "file")] | length == 25)
   and ([.apps[] | select(.preferred.type == "file")] | length == 13)
 ' apps.json >/dev/null || fail "unexpected optional inventory"
 
@@ -245,7 +245,7 @@ jq -e '
     and $apps["angular-cli"].preferred == {type:"npm", package:"@angular/cli"}
     and $apps["codex-cli"].preferred == {type:"npm", package:"@openai/codex"}
     and $apps.cod.preferred == {type:"go", package:"github.com/dim-an/cod"}
-    and $apps["tidal-dl"].preferred == {type:"pipx", package:"tidal-dl"}
+    and $apps.pipx.preferred == {type:"dnf", package:"pipx"}
     and $apps["jdk-latest"].preferred == {type:"dnf", package:"java-latest-openjdk-jmods", repo:"fedora"}
     and all("graalvm","jdk-11"; $apps[.].preferred.type == "file")
     and $apps.graalvm.preferred.path != $apps["jdk-11"].preferred.path
