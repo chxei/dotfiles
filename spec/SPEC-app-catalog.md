@@ -18,12 +18,12 @@ Choose the first source that supports the features required on this workstation.
 | 2 | Fedora repositories via DNF | Use when Flathub lacks the app or cannot provide a required feature. |
 | 3 | RPM Fusion or a signed official vendor repository via DNF | Use an approved repository when neither of the first two sources is suitable. |
 | 4 | Upstream-supported package manager | Use the project's official package through `pipx`, `npm`, `go install` or Cargo when suitable repository packages are unavailable. |
-| 5 | Verified upstream download | Pin the version and verify the SHA-256 digest of the vendor RPM, archive or non-AppImage binary. |
+| 5 | Verified upstream download | Resolve the latest stable release and verify the SHA-256 digest of the selected RPM, archive or non-AppImage binary. |
 | 6 | Upstream AppImage or COPR repository | Last resort only when none of tiers 1–5 meets the app's requirements. Choose between the two per app. |
 
 - **Uncertain compatibility.** Keep the current source until the required feature is verified. A listing proves availability only. For example, the [KeePassXC autostart entry](../configs/.config/autostart/org.keepassxc.KeePassXC.desktop) uses `/usr/bin/keepassxc`. Keep the Fedora RPM until a Flatpak-compatible launcher works at login.
 - **COPR.** Keep approval specific to the app and COPR project. A repository reference in an old script or a default selection does not grant approval.
-- **AppImages.** Use a pinned upstream release with the same HTTPS and SHA-256 checks as other downloads. An existing local copy alone is evidence for the audit.
+- **AppImages.** Use the latest stable release with the same HTTPS and SHA-256 checks as other downloads. An existing local copy alone is evidence for the audit.
 
 Choose `preferred` first and list explicitly approved `fallbacks` in priority order. Catalog order breaks ties. A failed install or temporary outage cannot qualify an app for tier 6. The [future installer](SPEC-app-audit.md#one-installation-per-app) stops at the first success. It may try the next fallback only after a clean failure and a fresh audit confirming absence. Stop on partial or uncertain results. Never rewrite the source order or migrate existing installations automatically.
 
@@ -34,7 +34,7 @@ The 29 defaults come from the active entries in [`apps.sh`](../apps.sh) at Git r
 | Group | Catalog choice |
 |---|---|
 | 10 retained Flatpaks | Keep the exact IDs and specify system Flathub. |
-| Krokiet | Use the Cargo crate `krokiet` with `--locked`. The only approved fallback is the [pinned 12.0.2 Linux binary](SPEC-app-catalog-variants.md#krokiet-replaces-czkawka). Its target also identifies the existing local copy. Keep the old Czkawka GTK Flatpak for detection only. |
+| Krokiet | Use the Cargo crate `krokiet` with `--locked`. The only approved fallback is the [latest Linux x86-64 binary](SPEC-app-catalog-variants.md#krokiet-replaces-czkawka). Its target also identifies the existing local copy. Keep the old Czkawka GTK Flatpak for detection only. |
 | Foliate and Joplin | Install only from system Flathub using `com.github.johnfactotum.Foliate` and `net.cozic.joplin_desktop`, respectively. Keep RPM names for detection only. Omit the `taw/joplin` COPR. |
 | 15 remaining DNF entries | Keep the current choices while compatibility is unverified. Preserve RPM Fusion requirements and Charm for Glow. Use `qalculate` for the `qalc` command. |
 | Bottom | Use the official Cargo crate `bottom` for the `btm` executable. Keep the RPM name for detection only. |
@@ -96,7 +96,9 @@ An optional `fallbacks` array contains approved installation sources in order. A
 | `flatpak` | Exact `appId`, `remote` and `scope` (`system` or `user`). |
 | `npm`, `pipx`, `go`, `cargo` | One `package` identifier for that manager. |
 | `file` | A known `root` and a relative `path` to an executable. Detection only, even when preferred. |
-| `download` | A pinned `version`, HTTPS `url`, `sha256` digest and `format` (`archive`, `binary`, `rpm` or `appimage`). Identify the resulting executable by root and path, or the RPM by package name. The `appimage` format always counts as tier 6. |
+| `download` | Use `provider: "github"`, `repository` (owner/repo), exact `asset` filename and `format` (`archive`, `binary`, `rpm` or `appimage`). Identify the resulting executable by root and path, or the RPM by package name. The `appimage` format always counts as tier 6. |
+
+Downloads always use the latest stable GitHub release. Omit version, tag, URL and checksum fields. Only the installer resolves the release, when it actually needs the download. Fetch `https://api.github.com/repos/{owner}/{repo}/releases/latest` once per attempt. Require exactly one uploaded asset with the specified name and a valid `sha256:` digest. Download that asset over HTTPS using its ID from the same response and verify the bytes before use. Stop if resolution or verification fails. The audit stays offline and an existing copy never triggers an automatic update.
 
 Use `home`, `data-bin` and `opt` for the user's home, the mounted data drive's `bin` directory and `/opt`. Resolve these outside the catalog. An unavailable mount cannot establish that an app is missing.
 
@@ -130,11 +132,11 @@ Use Bash and jq with temporary fixtures. Cover every source type and each failur
 1. A valid catalog returns exit status zero. Verify all 69 identities and the 29 defaults, split into 15 DNF, 12 system Flathub and two Cargo selections.
 2. Reordering entries preserves every ID and its source order. Joplin appears once with both alternatives. Selecting Czkawka, Krokiet or both yields one Krokiet choice.
 3. Empty input, multiple JSON documents, duplicate app IDs, repeated source identities, unknown fields or types, missing required values and non-boolean defaults fail validation. Report a useful location and reason on standard error.
-4. Reject executable script fields, package options masquerading as names, absolute or parent-traversing relative paths, non-HTTPS downloads and missing or malformed SHA-256 digests. Treat all values as data.
+4. Reject executable script fields, package options masquerading as names, absolute or parent-traversing relative paths, invalid repository or asset names and explicit release, URL or checksum fields. Treat all values as data.
 5. Validation and listing produce the same results on a fresh machine and the audited machine for the same catalog. Neither command invokes installers, probes the host or writes selections back to disk.
 6. Assert the exact system Flathub IDs for Foliate and Joplin and the six packaged replacements above. No installable source requires the Joplin COPR. Accept legacy paths as `file` evidence. A file-only entry cannot be selected by default.
 7. Review source choices against the priority table. Test that KeePassXC retains its Fedora source while the saved launcher requires the host executable. A Flathub listing alone must never change the selected source. Keep compatibility checks outside the offline validator.
-8. Test a pinned `appimage` download and a COPR repository as valid tier 6 sources. Reject an explicit `.AppImage` download or target path labelled as another format, regardless of extension case. During catalog review, confirm that each tier 6 choice lacks a suitable higher-priority source.
+8. Test a latest-release `appimage` download and a COPR repository as valid tier 6 sources. Reject an explicit `.AppImage` asset or target path labelled as another format, regardless of extension case. During catalog review, confirm that each tier 6 choice lacks a suitable higher-priority source.
 9. Validate ordered fallbacks with the same rules as preferred sources. Reject duplicate targets, invalid fallback lists and attempts to install a detection-only app. Check the exact Krokiet fallback and Fedora JDK policy.
 
 ## Boundaries

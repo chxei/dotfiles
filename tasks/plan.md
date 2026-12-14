@@ -10,7 +10,7 @@ The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/tod
 
 | Change | Expected result |
 |---|---|
-| Replace the Czkawka default and separate Krokiet file record | One Krokiet default with Cargo first, the pinned binary as the only fallback and the old GTK Flatpak for detection. |
+| Replace the Czkawka default and separate Krokiet file record | One Krokiet default with Cargo first, the latest stable GitHub binary as the only fallback and the old GTK Flatpak for detection. |
 | Add Fedora OpenJDK with JMODs | One opt-in for `java-latest-openjdk-jmods`. Check the matching development tools and runtime. GraalVM and JDK 11 stay detection-only. |
 | Preserve the remaining entries | 29 defaults (15 DNF, 12 system Flathub, 2 Cargo), 27 opt-ins and 13 detection-only entries. |
 

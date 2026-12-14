@@ -31,18 +31,18 @@ Use one default ID, `krokiet`. Resolve a previous `czkawka` selection to that ID
 | Role | Source |
 |---|---|
 | Preferred | [Upstream Cargo installation](https://github.com/qarmin/czkawka/blob/master/krokiet/README.md) using the published `krokiet` crate with `--locked`. |
-| First fallback | [Upstream 12.0.2](https://github.com/qarmin/czkawka/releases/tag/12.0.2) binary for Linux x86-64. Use the existing target below so the audit recognizes the local copy before any attempt. |
+| First fallback | Linux x86-64 binary from the [latest stable release](https://github.com/qarmin/czkawka/releases/latest). Use the existing target below so the audit recognizes the local copy before any attempt. |
 | Detection only | Legacy Flatpak `com.github.qarmin.czkawka` in either scope. Never install the GTK frontend as a fallback. |
 
-The approved `fallbacks` entry uses the [published release digest](https://api.github.com/repos/qarmin/czkawka/releases/tags/12.0.2). The existing executable matched this digest during review. The download target replaces the old standalone file probe and must appear only once.
+The installer resolves the exact asset and its published SHA-256 digest from the [latest release metadata](https://api.github.com/repos/qarmin/czkawka/releases/latest) only if the fallback is needed. The download target replaces the old standalone file probe and must appear only once.
 
 ```json
 {
   "type": "download",
   "format": "binary",
-  "version": "12.0.2",
-  "url": "https://github.com/qarmin/czkawka/releases/download/12.0.2/linux_krokiet_x86_64",
-  "sha256": "070a32c7e43c58ce00db6b288ab7a8284ba767e83cfd02ab1366f0c80f49ed0f",
+  "provider": "github",
+  "repository": "qarmin/czkawka",
+  "asset": "linux_krokiet_x86_64",
   "root": "data-bin",
   "path": "linux_krokiet_x86_64"
 }

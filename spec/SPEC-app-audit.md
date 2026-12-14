@@ -69,7 +69,7 @@ The future installer consumes a fresh report by canonical ID. Deduplicate select
 | Successful attempt | Stop immediately for that app. Verify the result. If verification is inconclusive, report it and stop. |
 | Failed attempt | Re-audit before proceeding. Try the next approved variant only if the attempt left no partial installation and the fresh result confirms `missing` with no unchecked evidence. Stop on any residue, uncertainty or exhausted list. |
 
-For example, if Cargo installs Krokiet successfully, never fetch the binary. If Cargo fails cleanly and a fresh audit confirms absence, the pinned binary may be tried once. A rerun that finds either copy makes zero attempts.
+For example, if Cargo installs Krokiet successfully, skip the GitHub lookup. If Cargo fails cleanly and a fresh audit confirms absence, the installer may resolve and verify the latest stable binary once. A rerun that finds either copy makes zero attempts.
 
 **[Fedora OpenJDK with JMODs](SPEC-app-catalog-variants.md#fedora-openjdk-only) has no fallback.** Report one `jdk-latest` row. Check `java-latest-openjdk-jmods`, `java-latest-openjdk-devel` and the matching `java-latest-openjdk` runtime as components of one installation. Check their installed versions and origins offline. Only `fedora` and `updates` qualify. A different origin is `other` and an unknown origin is `unverified`. Both block automatic installation.
 
@@ -85,7 +85,7 @@ Inspect the preferred source, every approved fallback and every detection altern
 | Flatpak | Look up each exact app ID in both system and user installations. Exclude runtimes. Compare scope and origin with the catalog. A user copy of a system preference or a different remote is another source. System and user copies count separately. |
 | npm, pipx, Cargo, Go | Check global npm packages, the user's pipx environments, Cargo installation records and Go executable build metadata respectively. Match the exact manager and package, using the validator's pipx name normalization. Recognize the `bottom` crate even though its command is `btm`. Keep the full Go package path. |
 | File | Check only the recorded path under `home` (`$HOME`), `opt` (`/opt`) or `data-bin` (`/run/media/chxei/data/bin`). Verify the [data mount](../scripts/fstab-add-data-mountpoint) is available before judging paths under it. A leftover directory alone proves nothing. |
-| Download | Look for the recorded RPM or executable target. Show the observed package or path. A standalone Krokiet binary distinct from a Cargo installation matches `other`. Presence alone cannot verify the pinned artifact or how it arrived. Keep attribution unverified when the source cannot be distinguished from the preferred method. Download and integrity verification belong to the installer. |
+| Download | Look for the recorded RPM or executable target. Show the observed package or path. A standalone Krokiet binary distinct from a Cargo installation matches `other`. Presence alone cannot verify the release or how it arrived. Keep attribution unverified when the source cannot be distinguished from the preferred method. Release lookup, download and integrity verification belong to the installer. |
 
 ### Copies, faults and incomplete checks
 

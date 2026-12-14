@@ -63,24 +63,29 @@ reject 'path' '.apps[0].alternatives = [{type:"file", root:"home", path:"../demo
 reject 'default' '.apps[0].preferred = {type:"file", root:"opt", path:"demo"}'
 
 download=$(jq -c '.apps[0].preferred = {
-  type:"download", version:"1.0", url:"https://example.org/v1.0/demo",
-  sha256:("a" * 64), format:"binary", root:"home", path:".local/bin/demo"
+  type:"download", provider:"github", repository:"owner/project", asset:"demo_linux_x86_64",
+  format:"binary", root:"home", path:".local/bin/demo"
 }' <<<"$sample")
 validate <<<"$download"
 jq '.apps[0].preferred.format = "archive"' <<<"$download" | validate
 jq '.apps[0].preferred |= (del(.root,.path) + {format:"rpm", package:"demo"})' <<<"$download" | validate
-jq '.apps[0].preferred |= (.format = "appimage" | .url += ".AppImage" | .path += ".appimage")' \
+jq '.apps[0].preferred |= (.format = "appimage" | .asset += ".AppImage" | .path += ".appimage")' \
     <<<"$download" | validate
 jq '.apps[0].preferred.repo = "owner/project"' <<<"$sample" | validate
 
-reject 'version' '.apps[0].preferred.version = "latest"' "$download"
-reject 'url' '.apps[0].preferred.url = "http://example.org/demo"' "$download"
-reject 'url' '.apps[0].preferred.url = "https://user:password@example.org/demo"' "$download"
-reject 'sha256' 'del(.apps[0].preferred.sha256)' "$download"
-reject 'sha256' '.apps[0].preferred.sha256 = ("x" * 64)' "$download"
-reject 'sha256' '.apps[0].preferred.sha256 = ("a" * 63)' "$download"
+reject 'unknown fields version' '.apps[0].preferred.version = "latest"' "$download"
+reject 'unknown fields tag' '.apps[0].preferred.tag = "v1"' "$download"
+reject 'unknown fields url' '.apps[0].preferred.url = "https://example.org/demo"' "$download"
+reject 'unknown fields sha256' '.apps[0].preferred.sha256 = ("a" * 64)' "$download"
+reject 'provider' '.apps[0].preferred.provider = "unknown"' "$download"
+reject 'repository' 'del(.apps[0].preferred.repository)' "$download"
+reject 'repository' '.apps[0].preferred.repository = "owner/project/releases/tag/v1"' "$download"
+reject 'repository' '.apps[0].preferred.repository = "../project"' "$download"
+reject 'asset' 'del(.apps[0].preferred.asset)' "$download"
+reject 'asset' '.apps[0].preferred.asset = "../demo"' "$download"
+reject 'asset' '.apps[0].preferred.asset = "demo*"' "$download"
 reject 'format' '.apps[0].preferred.format = "script"' "$download"
-reject 'appimage' '.apps[0].preferred.url += ".ApPiMaGe?download=1"' "$download"
+reject 'appimage' '.apps[0].preferred.asset += ".ApPiMaGe"' "$download"
 reject 'appimage' '.apps[0].preferred.path += ".APPIMAGE"' "$download"
 reject 'root' '.apps[0].preferred.root = "tmp"' "$download"
 reject 'path' '.apps[0].preferred.path = "/tmp/demo"' "$download"
@@ -96,7 +101,7 @@ validate <<<"$variants"
 reject 'fallbacks must be an array' '.apps[0].fallbacks = null'
 reject 'fallbacks must be an array' '.apps[0].fallbacks = false'
 reject 'fallbacks must be an array' '.apps[0].fallbacks = {}'
-reject 'apps[0]: fallbacks[1]: invalid sha256' '.apps[0].fallbacks[1].sha256 = "bad"' "$variants"
+reject 'apps[0]: fallbacks[1]: invalid asset' '.apps[0].fallbacks[1].asset = ""' "$variants"
 reject 'fallbacks[0]: file' '.apps[0].fallbacks = [{type:"file", root:"opt", path:"demo"}]'
 reject 'detection-only' '.apps[0] |= (.default = false
     | .preferred = {type:"file", root:"home", path:"demo"})' "$variants"
@@ -170,9 +175,8 @@ jq -e '
   | ($apps | has("czkawka") | not)
     and $apps.krokiet.preferred == {type:"cargo", package:"krokiet"}
     and $apps.krokiet.fallbacks == [{
-      type:"download", format:"binary", version:"12.0.2",
-      url:"https://github.com/qarmin/czkawka/releases/download/12.0.2/linux_krokiet_x86_64",
-      sha256:"070a32c7e43c58ce00db6b288ab7a8284ba767e83cfd02ab1366f0c80f49ed0f",
+      type:"download", format:"binary", provider:"github",
+      repository:"qarmin/czkawka", asset:"linux_krokiet_x86_64",
       root:"data-bin", path:"linux_krokiet_x86_64"
     }]
     and $apps.krokiet.alternatives == [{

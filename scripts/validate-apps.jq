@@ -24,14 +24,14 @@ def rpm_key:
   | ["dnf", .package];
 
 def download_key:
-  ["type","version","url","sha256","format"] as $required
+  ["type","provider","repository","asset","format"] as $required
   | check(.format | IN("binary","archive","rpm","appimage"); "invalid download format")
   | fields($required + (if .format == "rpm" then ["package"] else ["root","path"] end); [])
-  | check(.version | matches("v?[0-9][A-Za-z0-9.+_~-]*"); "expected a pinned version")
-  | check(.url | matches("https://[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]+)?/[^[:space:][:cntrl:]]+"); "invalid HTTPS url")
-  | check(.sha256 | matches("[A-Fa-f0-9]{64}"); "invalid sha256")
+  | check(.provider == "github"; "invalid download provider")
+  | check(.repository | matches("[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*"); "invalid repository")
+  | check(.asset | matches("[A-Za-z0-9_][A-Za-z0-9_.+-]*"); "invalid asset")
   | check(.format == "appimage" or
-      ([.url, .path // ""] | all(.[]; test("\\.appimage(?:[?#]|$)"; "i") | not));
+      ([.asset, .path // ""] | all(.[]; test("\\.appimage$"; "i") | not));
       "AppImage requires format appimage")
   | if .format == "rpm" then rpm_key else file_key end;
 
