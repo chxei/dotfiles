@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Cargo and fallback handling ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Verified downloads in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -62,7 +62,7 @@ All offline checks passed with a simulated Cargo manager in a private root conta
 ### Review after Tasks 3–5
 
 - [x] Inspect the audit and transaction order. Demonstrate that a nonzero exit plus an empty audit cannot authorize the next method. Confirm a rerun skips existing copies.
-- [ ] Review the Cargo results with the user before enabling verified downloads.
+- [x] Review the Cargo results with the user before enabling verified downloads.
 
 **Current behavior.** Preview is still the default. With `--apply`, Cargo can install a missing crate in the selecting user's audited root. Other methods report a block. Krokiet's GitHub fallback cannot download anything yet. A competing apply run using the same home exits before probing.
 
@@ -72,9 +72,9 @@ All offline checks passed with a simulated Cargo manager in a private root conta
 
 ## Task 6. Install a verified executable
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/github-asset.jq`, `tests/app-installer.sh`.
 
-- [ ] Check the declared root, mount, parent paths and destination. Only then request GitHub's latest published stable release once. Require one exact uploaded asset, a positive integer ID and a valid SHA-256 digest. Fetch by that ID as octet-stream over verified HTTPS, including redirects.
+- [x] Check the declared root, mount, parent paths and destination. Only then request GitHub's latest published stable release once. Require one exact uploaded asset, a positive integer ID and a valid SHA-256 digest. Fetch by that ID as octet-stream over verified HTTPS, including redirects.
 - [ ] Verify private bytes before changing permissions. Re-audit and recheck paths before atomically publishing a binary or approved AppImage without replacement. Check final bytes and execute permission. Report release, ID, digest and target. Preserve any `download origin unverified` finding and remove only private staging on exit.
 - [ ] **Verify** a clean Krokiet build failure, a fresh absence, one lookup of `qarmin/czkawka` and one fetch of `linux_krokiet_x86_64` to the declared data-bin path. Require zero requests on Cargo success or any existing copy. Reject unpublished or prerelease data, missing or duplicate assets, invalid fields, HTTPS downgrade, corruption, symlinks, mount loss and racing destinations.
 

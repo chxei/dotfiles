@@ -186,6 +186,124 @@ install_cargo() {
     return 1
 }
 
+github_get() {
+    local code status=0
+    code=$(curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+        --header "Accept: $1" --write-out '%{response_code}' --output "$2" "$3" </dev/null) || status=$?
+    (( ! cancelled && status < 128 )) || fatal 'download interrupted'
+    [[ $status == 0 && $code == 200 ]]
+}
+
+file_digest() {
+    local sum
+    [[ -f $1 && -s $1 && ! -L $1 ]] && sum=$(sha256sum <"$1") || return 1
+    printf '%s' "${sum%% *}"
+}
+
+fetch_asset() {
+    local api="https://api.github.com/repos/$repository/releases" metadata tag id
+    reason='latest release unavailable'
+    github_get application/vnd.github+json "$stage/latest" "$api/latest" || return 1
+    reason='invalid release or asset metadata'
+    metadata=$(jq -esr --arg asset "$asset" -f scripts/github-asset.jq "$stage/latest") || return 1
+    IFS=$'\t' read -r tag id digest <<<"$metadata"
+    reason='asset unavailable'
+    github_get application/octet-stream "$stage/asset" "$api/assets/$id" || return 1
+    reason='SHA-256 verification failed'
+    [[ $(file_digest "$stage/asset") == "$digest" ]] || return 1
+    printf '  Release %s · asset %s · SHA-256 verified %s\n' "$tag" "$id" "$digest"
+}
+
+safe_parent() {
+    [[ $root != data-bin ]] || mountpoint -q -- "$data" || return 1
+    [[ -d $parent && -w $parent && -x $parent && $(realpath -e -- "$parent") == "$parent" ]]
+}
+
+discard_stage() {
+    rm -f -- "$stage/latest" "$stage/asset" && rmdir -- "$stage"
+}
+
+publish_payload() {
+    check_app
+    reason='installation evidence changed during staging'
+    jq -e '.missing == true' <<<"$evidence" >/dev/null || return 1
+    reason='unsafe or changed destination'
+    safe_parent && [[ $parent -ef $pinned && ! -e $target && ! -L $target ]] || return 1
+    reason='staged executable changed'
+    [[ $(file_digest "$payload") == "$digest" ]] && chmod 0755 -- "$payload" || return 1
+    check_catalog
+    (( ! cancelled )) || fatal 'download interrupted'
+    reason='cannot publish without replacement'
+    # An ordinary hard link on the same filesystem is atomic and fails if the
+    # final name exists. -T also refuses a link to a directory that raced us.
+    ln -T -- "$payload" "$pinned/${target##*/}"
+}
+
+verify_download() {
+    reason='installed executable could not be verified'
+    safe_parent && [[ $parent -ef $pinned && $target -ef $payload && -x $target &&
+        $(file_digest "$target") == "$digest" ]] || return 1
+    printf '  Verified executable and SHA-256 · %s\n' "$target"
+    # A preferred download remains unverified by the independent offline
+    # audit. Only a fully checked fallback can have a healthy file match.
+    reason='audit did not confirm the installed target'
+    jq -e --arg root "$root" --arg path "$path" --arg target "$target" '
+        .copy.source == {type:"file", $root, $path} and (.copy.paths | index($target) != null)
+    ' <<<"$evidence" >/dev/null
+}
+
+install_download() {
+    local source=$1 info format repository asset root path parent target method
+    local data=/run/media/chxei/data dir_fd pinned stage digest reason payload
+    local outcome=blocked
+    info=$(jq -r '[.format,.repository,.asset,.root,.path] | @tsv' <<<"$source") || fatal 'invalid download'
+    IFS=$'\t' read -r format repository asset root path <<<"$info"
+    case $format in
+        binary|appimage) ;;
+        *) printf '%s · blocked · %s download unavailable\n' "$label" "$format"; return 1 ;;
+    esac
+    case $root in
+        home) target=$HOME/$path ;;
+        opt) target=/opt/$path ;;
+        data-bin) target=$data/bin/$path ;;
+        *) fatal 'invalid download root' ;;
+    esac
+    parent=${target%/*}
+    if ! safe_parent || [[ -e $target || -L $target ]] || ! exec {dir_fd}<"$parent"; then
+        printf '%s · blocked · unsafe or unavailable target %s\n' "$label" "$target"
+        return 1
+    fi
+    # Keep staging and publication bound to the directory we inspected, even
+    # if an ancestor gets renamed or redirected during the download.
+    pinned=/proc/self/fd/$dir_fd
+    method="download $repository $asset"
+    attempting=1
+    if ! safe_parent || [[ ! $parent -ef $pinned ]] ||
+        ! stage=$(mktemp -d -- "$pinned/.app-installer.XXXXXXXX"); then
+        exec {dir_fd}<&-
+        attempting=0
+        printf '%s · blocked · cannot stage at %s\n' "$label" "$parent"
+        return 1
+    fi
+    trap discard_stage EXIT
+    printf '  Attempt · %s → %s\n' "$method" "$target"
+    payload=$stage/asset
+    if fetch_asset && publish_payload; then outcome=review; fi
+    check_app
+    if [[ $outcome == review ]] && verify_download; then outcome=installed; fi
+    discard_stage || fatal 'cannot remove private staging files'
+    trap - EXIT
+    exec {dir_fd}<&-
+    (( ! cancelled )) || fatal 'download interrupted'
+    attempting=0
+    if [[ $outcome == installed ]]; then
+        printf '%s · installed · %s\n' "$label" "$observation"
+        return 0
+    fi
+    printf '%s · %s · %s · %s\n' "$label" "$outcome" "$reason" "$observation"
+    return 1
+}
+
 apply_app() {
     local methods source type result tried=0
     methods=$(jq -c '.preferred, .fallbacks[]?' <<<"$app") || fatal 'invalid sources'
@@ -206,6 +324,7 @@ apply_app() {
         type=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
         case $type in
             cargo) install_cargo "$source"; result=$? ;;
+            download) install_download "$source"; result=$? ;;
             *) printf '%s · blocked · %s installation unavailable\n' "$label" "$type"; return 1 ;;
         esac
         (( result == 3 )) || return "$result"

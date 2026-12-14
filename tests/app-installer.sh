@@ -172,7 +172,7 @@ cat >"$catalog" <<'JSON'
 JSON
 ln -s "$(command -v cat)" bin/cat
 ln -s "$(command -v realpath)" bin/realpath
-sed -i "s|/run/media/chxei/data|$work/data|g; s|/opt/|$work/opt/|g; s|/usr/lib/sysimage/libdnf5/nevras.toml|$work/origins|g" project/scripts/app-audit.sh
+sed -i "s|/run/media/chxei/data|$work/data|g; s|/opt/|$work/opt/|g; s|/usr/lib/sysimage/libdnf5/nevras.toml|$work/origins|g" project/scripts/app-{audit,installer}.sh
 cat >bin/rpm <<'SH'
 #!/bin/bash
 echo "$0 $*" >>"$HOME/calls"
@@ -506,10 +506,6 @@ for mode in cancelled signal interrupted; do
         [[ $(grep -c '^audit' home/calls) == 2 ]] || fail "cancellation: $mode"
 done
 
-echo build >home/cargo-mode
-apply_check 1 '["czkawka","krokiet"]'
-grep -Eq '^Krokiet .*blocked.*download' out && [[ $(grep -c '^cargo ' home/calls) == 1 ]] ||
-    fail 'download must remain blocked before Task 6'
 USER_APPS=$'com.github.qarmin.czkawka\tflathub'
 apply_check 1 '["krokiet"]'
 grep -q 'migration review' out && ! grep -q '^cargo ' home/calls || fail 'GTK suppresses apply'
@@ -555,4 +551,70 @@ echo build >home/cargo-mode
 apply_check 1 '' --defaults
 [[ $(<home/calls) == $'audit\ncargo first\naudit\naudit' ]] && grep -q 'home/competing' out ||
     fail 'new copy appeared between attempts'
+
+# Only this fake HTTPS client is reachable from the disposable checkout.
+echo normal >mode
+mv bin/curl disabled-curl
+mv bin/mktemp disabled-mktemp
+for tool in mktemp rm rmdir chmod ln; do
+    ln -s "$(command -v "$tool")" "bin/$tool"
+done
+cat >bin/curl <<'SH'
+#!/bin/bash
+set -eu
+work=${HOME%/*}
+base="https://api.github.com/repos/$(<"$work/repository")/releases"
+case ${!#} in
+    "$base/latest") name=latest; accept=application/vnd.github+json ;;
+    "$base/assets/421") name=asset; accept=application/octet-stream ;;
+    *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
+esac
+echo "fetch $name" >>"$HOME/calls"
+[[ $* == "-q --fail --silent --show-error --location --proto =https --proto-redir =https --header Accept: $accept --write-out %{response_code} "* ]] ||
+    { echo "$*" >>"$HOME/unsafe"; exit 2; }
+cat "$work/$name" >"${15}"
+printf 200
+SH
+chmod +x bin/curl
+
+release_fixture() {
+    local digest
+    digest=$(sha256sum <asset)
+    jq -n --arg name "$1" --arg sha "${digest%% *}" '{
+        draft:false, prerelease:false, published_at:"2026-12-01T12:00:00Z", tag_name:"v2.1",
+        assets:[{name:$name, id:421, state:"uploaded", digest:("sha256:" + $sha),
+                 browser_download_url:"https://ignored.invalid/ignored"}]
+    }' >latest
+}
+
+jq '.apps |= map(select(.id=="krokiet"))' full.json >"$catalog"
+echo qarmin/czkawka >repository
+cp bin/forbidden asset
+release_fixture linux_krokiet_x86_64
+cp latest valid-release
+target=data/bin/linux_krokiet_x86_64
+for mutation in '.draft=true' '.prerelease=true' 'del(.prerelease)' '.published_at=null' \
+    '.published_at="bad"' 'del(.tag_name)' '.assets=[]' '.assets+=.assets' \
+    '.assets[0].name |= ascii_upcase' '.assets[0].state="new"' '.assets[0].id=-1' \
+    '.assets[0].id=0' '.assets[0].id="421"' '.assets[0].id=1.5' \
+    'del(.assets[0].digest)' '.assets[0].digest="sha256:bad"' '., .'; do
+    jq "$mutation" valid-release >latest
+    apply_check 1 '' --defaults
+    [[ $(grep '^fetch' home/calls) == 'fetch latest' && ! -e $target ]] ||
+        fail "untrusted release: $mutation"
+done
+cp valid-release latest
+echo corrupted >asset
+apply_check 1 '' --defaults
+[[ $(grep -c '^fetch' home/calls) == 2 && ! -e $target ]] && grep -q 'SHA-256' out ||
+    fail 'published corrupt binary'
+cp bin/forbidden asset
+apply_check 0 '["czkawka","krokiet"]'
+[[ $(grep -E '^(cargo |audit|fetch )' home/calls) == $'audit\ncargo krokiet\naudit\naudit\nfetch latest\nfetch asset\naudit\naudit' ]] ||
+    fail 'Krokiet call order'
+cmp asset "$target" && [[ -x $target && ! -L $target ]] &&
+    grep -q 'v2.1.*421.*SHA-256' out && grep -Eq '^Krokiet .*installed.*linux_krokiet_x86_64.*different-source' out ||
+    fail 'verified Krokiet fallback'
+apply_check 0 '' --defaults
+! grep -Eq '^(cargo |fetch )' home/calls || fail 'existing Krokiet triggered an attempt'
 echo 'Installer checks passed'
