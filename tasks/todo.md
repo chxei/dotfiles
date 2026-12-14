@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Implementation in progress · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Catalog complete · Awaiting review before Task 4 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -25,14 +25,16 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 
 **Dependencies** — 1, after 2 for the final inventory. **Scope** — M. **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`, `spec/SPEC-app-catalog.md`, `spec/SPEC-app-catalog-variants.md`.
 
-- [ ] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora. Reject a different package, source or nonempty fallback list. Keep GraalVM and JDK 11 detection-only.
-- [ ] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
-- [ ] **Verify** in the catalog suite that altered JDK sources fail, reordered data passes and the exact inventory has 29 defaults, 27 opt-ins and 13 detection-only entries.
+- [x] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora. Reject a different package, source or nonempty fallback list. Keep GraalVM and JDK 11 detection-only.
+- [x] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
+- [x] **Verify** in the catalog suite that altered JDK sources fail, reordered data passes and the exact inventory has 29 defaults, 27 opt-ins and 13 detection-only entries.
 
 ### Review after Tasks 1–3
 
-- [ ] Run the catalog checks twice. Compare `git diff 5bf96db -- apps.json` with the two approved inventory changes and verify the 15 DNF, 12 system Flathub and 2 Cargo defaults.
+- [x] Run the catalog checks twice. Compare `git diff 5bf96db -- apps.json` with the two approved inventory changes and verify the 15 DNF, 12 system Flathub and 2 Cargo defaults.
 - [ ] Review Krokiet, JDK and fallback policy with the user before starting the audit. No installer or menu changes.
+
+The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite also passed from a separate working directory with read-only inputs, an empty home and a restricted command path. All 67 unrelated records matched the baseline. The installer will enforce repository isolation, digest verification and stopping after success.
 
 ## Task 4. Report Flatpak installations
 

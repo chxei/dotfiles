@@ -199,9 +199,11 @@ freefilesync gear-lever gpu-screen-recorder hardware-probe helium intellij-idea
 losslesscut mornye opera postman protonup-qt rapidraw stremio-service
 tagger thorium ungoogled-chromium warehouse z-library zoom'
 developer_apps='7zz adb angular-cli antigravity chatgpt cod codex-cli cursor-agent
-graalvm jdk-11 pipx poetry tidal-dl vscode zoxide'
+graalvm jdk-11 jdk-latest pipx poetry tidal-dl vscode zoxide'
 jq -e --arg ids "$desktop_apps $developer_apps" '
   ([.apps[] | select(.default == false) | .id] | sort) == ([$ids | scan("\\S+")] | sort)
+  and ([.apps[] | select(.default == false and .preferred.type != "file")] | length == 27)
+  and ([.apps[] | select(.preferred.type == "file")] | length == 13)
 ' apps.json >/dev/null || fail "unexpected optional inventory"
 
 jq -e '
@@ -240,8 +242,20 @@ jq -e '
     and $apps["codex-cli"].preferred == {type:"npm", package:"@openai/codex"}
     and $apps.cod.preferred == {type:"go", package:"github.com/dim-an/cod"}
     and $apps["tidal-dl"].preferred == {type:"pipx", package:"tidal-dl"}
+    and $apps["jdk-latest"].preferred == {type:"dnf", package:"java-latest-openjdk-jmods", repo:"fedora"}
+    and all("graalvm","jdk-11"; $apps[.].preferred.type == "file")
     and $apps.graalvm.preferred.path != $apps["jdk-11"].preferred.path
 ' apps.json >/dev/null || fail "developer tools"
+
+jdk=$(jq -c '{apps: [.apps[] | select(.id == "jdk-latest")]}' apps.json)
+jq '.apps[0].fallbacks = []' <<<"$jdk" | validate
+reject 'jdk-latest' '.apps[0].preferred.repo = "vendor"' "$jdk"
+reject 'jdk-latest' 'del(.apps[0].preferred.repo)' "$jdk"
+reject 'jdk-latest' '.apps[0].preferred.package = "java-latest-openjdk-devel"' "$jdk"
+reject 'jdk-latest' '.apps[0].preferred = {type:"cargo", package:"jdk"}' "$jdk"
+reject 'jdk-latest' '.apps[0].fallbacks = [{type:"dnf", package:"java-25-openjdk-devel"}]' "$jdk"
+reject 'detection-only' '.apps[0].id = "jdk-11"' "$jdk"
+reject 'detection-only' '.apps[0].id = "graalvm"' "$jdk"
 
 # Reproduce a fresh checkout without package managers, a populated home or mounted data.
 work=$(mktemp -d)

@@ -1,6 +1,6 @@
 # Fedora application audit — V1
 
-Approved on 14 December 2026 · [`app-audit` in the capability map](capability-map.md) · Depends on [`app-catalog` V1](SPEC-app-catalog.md) with the [approved catalog changes](SPEC-app-catalog-variants.md)
+Approved on 14 December 2026 · [`app-audit` in the capability map](capability-map.md) · Depends on [`app-catalog` V2](SPEC-app-catalog.md) with the [approved catalog changes](SPEC-app-catalog-variants.md)
 
 ## Objective
 

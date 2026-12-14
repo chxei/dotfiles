@@ -1,14 +1,14 @@
 # Catalog changes for Krokiet, installation variants and Fedora OpenJDK
 
-Approved on 14 December 2026 · Pending implementation · Changes to [`app-catalog` V1](SPEC-app-catalog.md) for the [audit](SPEC-app-audit.md) and future installer.
+Approved on 14 December 2026 · Catalog changes implemented in [`app-catalog` V2](SPEC-app-catalog.md). The [audit](SPEC-app-audit.md) and installer are separate modules.
 
 ## Objective
 
 Choose each app once. Allow more than one approved installation method while preventing a second installation. Replace the old Czkawka GTK selection with Krokiet. Include the matching JMOD archives with Fedora's latest OpenJDK.
 
-## Current behavior
+## Previous behavior
 
-[V1](SPEC-app-catalog.md#catalog-contract-and-code-style) selects Czkawka by default and lists Krokiet separately for detection. Only `preferred` is installable. All `alternatives` are evidence for the audit. GraalVM and JDK 11 are detection-only. The shipped catalog and tests retain those rules until this change is implemented.
+[V1](../tasks/catalog-v1/plan.md) selected Czkawka by default and listed Krokiet separately for detection. Only `preferred` was installable. The catalog treated GraalVM and JDK 11 as detection-only.
 
 ## Approved catalog contract
 
@@ -75,6 +75,8 @@ sudo dnf5 --refresh --best --repo=fedora,updates --setopt=install_weak_deps=Fals
 Stop and report any failure. Never fall back to an older JDK, a third-party repository, SDKMAN, a standalone RPM or a download. The [legacy Java helper](../scripts/appsSetup.sh#L46) explicitly requests the runtime and `jmods` with unrestricted repositories. Exclude that path from the new workflow. Leave existing JDKs and Java alternatives untouched.
 
 ## Success criteria
+
+The catalog checks cover source roles, ID resolution, inventory and restrictions. The future installer must test actual attempts, transaction counts and repository isolation in items 3 and 5.
 
 1. Exactly one default replaces the former two records. Selecting either or both IDs yields one Krokiet choice. All unrelated IDs, defaults and sources remain unchanged.
 2. The offline catalog checks cover valid ordered fallbacks, malformed sources, duplicate targets and attempts to turn detection-only entries into installable apps. Records without `fallbacks` retain their existing behavior.

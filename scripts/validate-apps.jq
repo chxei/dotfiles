@@ -83,6 +83,11 @@ def validate_app:
   | (.preferred | try source_key catch error("preferred: \(.)")) as $preferred
   | check(.default == false or .preferred.type != "file"; "file cannot be a default")
   | check(.preferred.type != "file" or .fallbacks == []; "detection-only app cannot have fallbacks")
+  | check((.id | IN("graalvm","jdk-11") | not) or .preferred.type == "file";
+          "\(.id) is detection-only")
+  | check(.id != "jdk-latest" or
+          (.preferred == {type:"dnf", package:"java-latest-openjdk-jmods", repo:"fedora"}
+           and .fallbacks == []); "jdk-latest requires Fedora OpenJDK JMODs without fallbacks")
   | {id, sources: [$preferred, source_keys("fallbacks"), source_keys("alternatives")]};
 
 check(length == 1; "expected exactly one JSON document")

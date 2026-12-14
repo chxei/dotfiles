@@ -407,6 +407,13 @@
       "alternatives": []
     },
     {
+      "id": "jdk-latest",
+      "name": "Latest Fedora OpenJDK with JMODs",
+      "default": false,
+      "preferred": { "type": "dnf", "package": "java-latest-openjdk-jmods", "repo": "fedora" },
+      "alternatives": []
+    },
+    {
       "id": "losslesscut",
       "name": "LosslessCut",
       "default": false,
