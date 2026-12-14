@@ -11,15 +11,17 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/project/scripts" "$work/bin" "$work/home"
 cp scripts/validate-apps.jq scripts/app-audit.{sh,jq} "$work/project/scripts/"
+jq 'INDEX(.apps[]; .id) as $apps | {apps: [$apps.cod, $apps.krokiet, $apps.zoom]}' apps.json >"$work/local.json"
 for tool in bash jq dirname; do
     ln -s "$(command -v "$tool")" "$work/bin/$tool"
 done
 cd "$work"
 export HOME="$work/home"
+export PROBE_LOG="$work/calls"
 catalog=project/apps.json
 cat >bin/flatpak <<'SH'
 #!/bin/bash
-echo "$*" >>calls
+echo "$*" >>"$PROBE_LOG"
 [[ $1 == list && $2 == --app && $4 == --columns=application,origin ]] || exit 2
 case $3 in
     --system) printf '%s' "$SYSTEM" ;;
@@ -104,7 +106,7 @@ mv bin/disabled bin/flatpak
 # Only the installed NEVRA can identify a package's current repository.
 cat >bin/rpm <<'SH'
 #!/bin/bash
-echo "$*" >>calls
+echo "$*" >>"$PROBE_LOG"
 if [[ $1 == -qf && $2 == --qf && $3 == '%{NAME}\n' && $4 == -- ]]; then
     case $OWNER in
         none) echo "file $5 is not owned by any package"; exit 1 ;;
@@ -200,6 +202,7 @@ for tool in stat realpath; do
 done
 cat >bin/mountpoint <<'SH'
 #!/bin/bash
+echo "$*" >>"$PROBE_LOG"
 [[ $1 == -q && ${!#} == "${HOME%/*}/data" ]] || exit 2
 exit "$MOUNT_EXIT"
 SH
@@ -388,5 +391,80 @@ mv "$crates" "$crates.bak"
 audit 1 --json
 expect '.apps[1].status=="unknown"'
 [[ ! -e "$HOME/launched" ]] || fail 'executed a Cargo tool'
+
+# A matching name alone is insufficient. Check the exact embedded Go package.
+unset GOBIN GOPATH
+cat >bin/go <<'SH'
+#!/bin/bash
+echo "$*" >>"$PROBE_LOG"
+[[ $1 == version && $2 == -m && $3 == -json && -f $4 && $# == 4 ]] || exit 2
+[[ $GOTOOLCHAIN == local && $GOPROXY == off && $GOENV == off && -z $HOME && -z $XDG_CONFIG_HOME ]] || exit 2
+printf '%s\n' "$GO_BUILD"
+exit "$GO_EXIT"
+SH
+chmod +x bin/go
+export GO_BUILD='{"Path":"example.org/other/cod"}' GO_EXIT=0
+mkdir -p "$HOME/go/bin" "$HOME/.local/bin"
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"cod","name":"cod","default":false,
+  "preferred":{"type":"go","package":"github.com/dim-an/cod"},
+  "alternatives":[{"type":"file","root":"home","path":".local/bin/cod"}]}]}
+JSON
+audit 0 --json
+expect '.apps[0].status=="missing"'
+cp data/bin/mornye "$HOME/go/bin/cod"
+audit 0 --json
+expect '.apps[0].status=="missing"'
+GO_BUILD='{"Path":"github.com/dim-an/cod"}'
+ln -s "$HOME/go/bin/cod" "$HOME/.local/bin/cod"
+audit 0 --json
+expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source==.preferred
+    and .copies[0].match=="preferred" and (.copies[0].paths|length)==2'
+mv "$HOME/.local/bin/cod" "$HOME/.local/bin/symlink"
+cp "$HOME/go/bin/cod" "$HOME/.local/bin/cod"
+audit 0 --json
+expect '.apps[0] | .findings==["duplicate"] and (.copies|length)==2'
+mv "$HOME/go/bin/cod" "$HOME/go/bin/old"
+audit 0 --json
+expect '.apps[0] | .copies[0].match=="preferred" and .findings==[]'
+GO_BUILD='{"Path":"github.com/dim-an/cod-extra"}'
+audit 0 --json
+expect '.apps[0] | .copies[0].source.type=="file" and .findings==["different-source"]'
+GO_BUILD='{}'
+audit 1 --json
+expect '.apps[0] | .status=="found" and .copies[0].match=="unverified" and .unchecked[0].source.type=="go"'
+GO_EXIT=1
+audit 1 --json
+expect '.apps[0] | .status=="found" and .unchecked!=[]'
+export GOBIN=$HOME/.local/bin
+mv bin/go bin/disabled
+audit 1 --json
+expect '.apps[0].unchecked!=[]'
+mv "$HOME/.local/bin/cod" "$HOME/.local/bin/saved"
+audit 1 --json
+expect '.apps[0].status=="unknown"'
+mv "$HOME/.local/bin/saved" "$HOME/.local/bin/cod"
+mv bin/disabled bin/go
+GO_EXIT=0
+GO_BUILD='{"Path":"github.com/dim-an/cod"}'
+audit 0 --json
+expect '.apps[0] | (.copies|length)==1 and (.copies[0].paths|length)==1'
+[[ ! -e "$HOME/launched" ]] || fail 'executed a Go tool'
+
+# Inspect all local source types together and check for changes to the inputs.
+fixture_state() {
+    find project home opt data -printf '%p %m %y %T@ %s %l\n' | sort
+    find project home opt data -type f -exec sha256sum {} + | sort
+}
+cp local.json "$catalog"
+SYSTEM=''
+echo '{"installs":{"krokiet 1.0.0 (registry+demo)":{"bins":["krokiet"]}}}' >"$crates"
+RPMS=$'zoom\tzoom-1-1.x86_64'
+OWNER=zoom
+before=$(fixture_state)
+audit 0 --json
+expect '[.apps[].copies|length]==[1,2,1]'
+[[ $(grep -c '^version -m ' calls) == 1 ]] || fail 'read Go metadata more than once'
+[[ $(fixture_state) == "$before" ]] || fail 'changed a local inventory or application file'
 
 echo 'Audit checks passed'

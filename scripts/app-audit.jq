@@ -74,13 +74,26 @@ def executable($file; $match):
   | .identity = ($file.identity | select(length > 0) // null)
   | .problems = [$file.problem | select(length > 0)];
 
-def files($inv):
-  $inv.files[.root + "/" + .path] as $file
+def file_key: .root + "/" + .path;
+
+def files($inv; $preferred):
+  $inv.files[file_key] as $file
   | (if $file == null then unchecked(.; "file inventory unavailable")
      elif $file.error != "" then unchecked(.; $file.error) else empty end),
     (if $file and ($file.identity != "" or $file.problem != "") then
-       {type:"file",root,path} | executable($file; "other")
+       {type:"file",root,path}
+       | executable($file; if $preferred.type == "go" and $file.build == "?" then "unverified" else "other" end)
      else empty end);
+
+def go_tools($inv; $preferred; $sources):
+  ("go/" + .package, ($sources[] | select(.root) | file_key)) as $key
+  | $inv.files[$key] as $file
+  | if $file == null or $file.build == "?" then unchecked(.; "Go build metadata unavailable")
+    elif $file.build == .package then
+      executable($file; if . == $preferred then "preferred" else "other" end)
+    elif ($key | startswith("go/")) and ($file.error != "" or $file.problem != "") then
+      unchecked(.; "cannot verify Go executable")
+    else empty end;
 
 def managed($list; $preferred):
   if $list == null then unchecked(.; "\(.type) inventory unavailable")
@@ -104,14 +117,16 @@ def merge_copies:
           elif $rpms != [] and ($owners | index("?")) then
             unchecked(.source; "RPM ownership unknown")
           else . end)
-  | group_by(.source) | map(if .[0].reason then .[] else combine_paths end);
+  | group_by(.source)
+  | map(if .[0].reason or .[0].source.type == "go" then .[] else combine_paths end);
 
-def observe($inv; $preferred):
+def observe($inv; $preferred; $sources):
   . as $expected
   | (if .type == "flatpak" then flatpaks($inv; $preferred)
      elif .type == "dnf" or .format == "rpm" then rpms($inv.rpm; $preferred)
-     elif .root then files($inv)
+     elif .root then files($inv; $preferred)
      elif .type == "cargo" then managed($inv.cargo; $preferred)
+     elif .type == "go" then go_tools($inv; $preferred; $sources)
      else unchecked(.; "check not yet implemented") end)
   | if .match and $expected.type == "download" and $expected == $preferred then
       (.match = "unverified"), unchecked($expected; "download origin unverified")
@@ -119,7 +134,8 @@ def observe($inv; $preferred):
 
 def row($inv):
   .preferred as $preferred
-  | [(.preferred, .fallbacks[]?, .alternatives[]) | observe($inv; $preferred)] as $evidence
+  | [.preferred, .fallbacks[]?, .alternatives[]] as $sources
+  | [$sources[] | observe($inv; $preferred; $sources)] as $evidence
   | ($evidence | map(select(has("match"))) | merge_copies) as $merged
   | ($merged | map(select(has("match")))
       | if $preferred.type == "file" then map(.match = "detection-only") else . end) as $copies

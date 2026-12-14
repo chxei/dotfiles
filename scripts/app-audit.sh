@@ -83,44 +83,70 @@ rpm_owner() {
     fi
 }
 
+# Ask the local toolchain for embedded build info only. Without a user config
+# directory Go cannot create telemetry files or use the user's telemetry state.
+go_package() {
+    HOME= XDG_CONFIG_HOME= TEST_TELEMETRY_DIR= GOENV=off GOWORK=off GOFLAGS= \
+        GOTOOLCHAIN=local GOPROXY=off go version -m -json "$1" 2>/dev/null |
+        jq -esr 'select(length == 1) | .[0].Path | strings | select(test("^\\S+$"))' 2>/dev/null
+}
+
 collect_files() {
     local root relative path identity problem error check_rpm owner mounted='' data=/run/media/chxei/data
+    local check_go build gopath=${GOPATH:-${HOME:+$HOME/go}} gobin=${GOBIN:-}
+    local -A builds=()
+    if [[ ! $gobin && $gopath == /* ]]; then gobin=${gopath%%:*}/bin; fi
     jq -r '.apps[] | [.preferred, .fallbacks[]?, .alternatives[]]
         | any(.[]; .type=="dnf" or .format=="rpm") as $rpm
-        | .[] | select(.root) | [.root,.path,$rpm] | @tsv' <<<"$catalog" |
-    while IFS=$'\t' read -r root relative check_rpm; do
+        | any(.[]; .type=="go") as $go
+        | .[] | (if .root then [.root,.path,$rpm,$go]
+                 elif .type=="go" then ["go",.package,false,true] else empty end)
+        | @tsv' <<<"$catalog" |
+    while IFS=$'\t' read -r root relative check_rpm check_go; do
         case $root in
             home) path=${HOME:-}/$relative ;;
             opt) path=/opt/$relative ;;
+            go) path=$gobin/${relative##*/} ;;
             data-bin)
                 path=$data/bin/$relative
                 if [[ ! $mounted ]]; then
                     if mountpoint -q -- "$data" 2>/dev/null; then mounted=yes; else mounted=no; fi
                 fi ;;
         esac
-        identity='' problem='' error='' owner=''
+        identity='' problem='' error='' owner='' build=''
         if [[ $root == data-bin && $mounted != yes ]]; then
             error='data mount unavailable'
         elif [[ $root == home && ${HOME:-} != /* ]]; then
             error='home unavailable'
+        elif [[ $root == go && $gobin != /* ]]; then
+            error='Go bin directory unavailable'
+        elif [[ $root == go ]] && ! command -v go >/dev/null; then
+            build='?'
         else
             inspect_file "$path"
             if [[ $check_rpm == true && $identity ]]; then
                 owner=$(rpm_owner "$path") || owner='?'
             fi
+            if [[ $check_go == true && $identity && -f $path ]]; then
+                if [[ ! ${builds[$identity]+set} ]]; then
+                    builds[$identity]=$(go_package "$path") || builds[$identity]='?'
+                fi
+                build=${builds[$identity]}
+            fi
         fi
         jq -n --arg key "$root/$relative" --arg path "$path" --arg identity "$identity" \
             --arg problem "$problem" --arg error "$error" \
-            --arg owner "$owner" '{key:$key, value:{$path,$identity,$problem,$error,$owner}}' || return 2
+            --arg owner "$owner" --arg build "$build" \
+            '{key:$key, value:{$path,$identity,$problem,$error,$owner,$build}}' || return 2
     done | jq -s '{files:from_entries}'
 }
 
 # Cargo records the names it installed, which can differ from the crate name.
 # Reading the registry directly avoids running Cargo and its configuration.
 collect_cargo() {
-    local root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-${HOME:-}/.cargo}} info records
+    local root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-${HOME:+$HOME/.cargo}}} info records
     local package bin path identity problem error
-    if [[ $root != /* || $root == /.cargo ]]; then
+    if [[ $root != /* ]]; then
         echo '{"cargo":null}'
         return
     fi
@@ -160,7 +186,7 @@ collect_cargo() {
 
 collect() {
     printf '%s\n' "$catalog"
-    if [[ " $types " == *" file "* ]]; then
+    if [[ " $types " == *" file "* || " $types " == *" go "* ]]; then
         collect_files || return 2
     fi
     if [[ " $types " == *" cargo "* ]]; then

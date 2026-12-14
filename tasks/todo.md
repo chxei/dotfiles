@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Flatpak and RPM checks complete · Awaiting review before Task 7 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+File, download, Cargo and Go checks complete · Awaiting review before Task 9 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -80,14 +80,20 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 
 **Dependencies** — 2, 7. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [ ] Use Cargo installation records for the `bottom` and `krokiet` crates and exact Go package paths from local build metadata. Avoid inferring an installation from an executable name alone.
+- [x] Use Cargo installation records for the `bottom` and `krokiet` crates and exact Go package paths from local build metadata. Avoid inferring an installation from an executable name alone.
 - [x] Show Cargo, the standalone binary and legacy Czkawka under one Krokiet ID. Mark the old GTK frontend as legacy. Keep separate copies visible.
-- [ ] **Verify** Cargo only, binary only, GTK only, both frontends, neither, failed inventory and unavailable drive. Test `btm`, a Go path mismatch and one executable observed through two sources.
+- [x] **Verify** Cargo only, binary only, GTK only, both frontends, neither, failed inventory and unavailable drive. Test `btm`, a Go path mismatch and one executable observed through two sources.
 
 ### Review after Tasks 7–8
 
-- [ ] Run both suites and confirm no unknown source is silently counted as absent. Inspect the Joplin, Krokiet and Mornye rows.
+- [x] Run both suites and confirm no unknown source is silently counted as absent. Inspect the Joplin, Krokiet and Mornye rows.
 - [ ] Review duplicate and migration evidence with the user. Confirm that no probe launched an app or modified a file.
+
+On 14 December 2026 both suites and Bash syntax checks passed. The fixtures detected no app launches or changes to scripts, inventories or application files. The live terminal and JSON reports agreed on all 69 rows from outside the checkout. They found 59 apps, confirmed 8 missing defaults and left Angular CLI and Codex CLI unknown. Both exited 1 because npm and pipx checks remain pending. Poetry and tidal-dl have launchers with missing interpreters.
+
+The audit found one standalone Krokiet binary and no legacy GTK Flatpak. Joplin, ADB, LosslessCut and Mornye each have two copies. One Mornye file lacks execute permission. Zoom's RPM and executable count once. Go build metadata identifies the local `cod` executable by its full package path.
+
+The Cargo probe uses `.crates2.json` under `CARGO_INSTALL_ROOT`, `CARGO_HOME` or `~/.cargo`. An absent root is empty. An existing root without readable, valid records is unchecked. The Go probe uses `go version -m -json` on catalog paths and candidates under `GOBIN` or the first `GOPATH` entry's `bin` directory, which defaults to `~/go/bin`.
 
 ## Task 9. Recognize npm and pipx installations
 
