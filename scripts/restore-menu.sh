@@ -59,11 +59,35 @@ selection=$(jq -ce --argjson tags "$tags" '
     | select(length == ($tags | length))' <<<"$visible") || fatal 'invalid selection'
 [[ $selection != '[]' ]] || no_selection
 
-current=$(jq -c . apps.json) && [[ $current == "$catalog" ]] ||
-    fatal 'catalog changed or unreadable, reopen the menu'
-printf '%s\n' "$selection" | bash scripts/app-installer.sh
+run_installer() {
+    local current
+    current=$(jq -c . apps.json) && [[ $current == "$catalog" ]] ||
+        fatal 'catalog changed or unreadable, reopen the menu'
+    printf '%s\n' "$selection" | bash scripts/app-installer.sh "$@"
+}
+
+run_installer
+preview=$?
+prompt='Install eligible applications from this selection?'
+case $preview in
+    0) ;;
+    1) prompt+=$'\n\nSome selections need review. Other eligible apps can still be installed.' ;;
+    *) fatal "preview failed (exit $preview)" ;;
+esac
+prompt+=$'\n\nThe installer will check eligibility again.'
+
+printf '\nPress Enter to continue to the installation prompt.\n'
+IFS= read -r _ || fatal 'terminal input ended before confirmation'
+widget --defaultno --yes-label Install --no-label No --yesno "$prompt" 0 0
+case $? in
+    0) ;;
+    10|11) exit "$preview" ;;
+    *) fatal 'confirmation failed' ;;
+esac
+
+run_installer --apply
 status=$?
 case $status in
-    0|1) exit "$status" ;;
-    *) fatal "preview failed (exit $status)" ;;
+    0|1|2) exit "$status" ;;
+    *) fatal "unexpected installer exit $status" ;;
 esac

@@ -15,13 +15,29 @@ cp scripts/validate-apps.jq scripts/restore-menu.sh "$work/project/scripts/"
 cp apps.json "$work/full.json"
 cd "$work"
 cp full.json project/apps.json
-for tool in bash dirname jq; do
+for tool in bash dirname jq mv; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 
 cat >bin/dialog <<'SH'
 #!/bin/bash
 set -eu
+[[ ! ${DIALOGOPTS:-} ]] || exit 99
+if [[ " $* " == *' --yesno '* ]]; then
+    [[ $(<"$HOME/calls") == 0 && ! -s $HOME/prompt ]] || exit 98
+    printf '%s\n' "$@" >"$HOME/prompt"
+    case $CONFIRM in
+        no) exit "${DIALOG_CANCEL:-1}" ;;
+        esc) exit "${DIALOG_ESC:-255}" ;;
+        error) exit "${DIALOG_ERROR:-255}" ;;
+        interrupt) kill -TERM "$$" ;;
+        changed) jq '(.apps[] | select(.id=="krokiet").fallbacks) = []' ../full.json >apps.json ;;
+        removed) mv apps.json ../withdrawn ;;
+        install) ;;
+        *) exit 97 ;;
+    esac
+    exit "${DIALOG_OK:-0}"
+fi
 printf '%s\n' "$@" >>"$HOME/dialog"
 while [[ $1 != --checklist ]]; do
     if [[ $1 == --output-fd ]]; then fd=$2; fi
@@ -42,7 +58,6 @@ case $WIDGET in
     changed) jq '(.apps[] | select(.id=="krokiet").fallbacks) = []' ../full.json >apps.json ;;
     warning) echo 'widget diagnostic' >&2 ;;
 esac
-[[ ! ${DIALOGOPTS:-} ]] || exit 99
 exit "${DIALOG_OK:-0}"
 SH
 chmod +x bin/dialog
@@ -50,6 +65,11 @@ chmod +x bin/dialog
 cat >project/scripts/app-installer.sh <<'SH'
 printf '%s\n' "$#" "$@" >>"$HOME/calls"
 while IFS= read -r line; do printf '%s\n' "$line" >>"$HOME/input"; done
+if (( $# )); then
+    printf 'apply results\n'
+    printf 'apply diagnostic\n' >&2
+    exit "$APPLY"
+fi
 printf 'preview report\n'
 printf 'installer diagnostic\n' >&2
 exit "$PREVIEW"
@@ -63,14 +83,20 @@ run_menu() {
     : >home/rows
     : >home/calls
     : >home/input
+    : >home/prompt
     cp project/apps.json before.json
     env -i HOME="$work/home" PATH="$work/bin" TERM="${terminal-xterm}" ANSWER="$answer" PREVIEW="${preview:-0}" \
+        CONFIRM="${confirm:-no}" APPLY="${apply:-0}" \
         WIDGET="${widget:-ok}" DIALOGOPTS='--no-cancel' DIALOG_OK=1 DIALOG_ERROR=0 DIALOG_ESC=0 DIALOG_CANCEL=0 \
         "$(command -v python3)" - "$@" >out 2>err <<'PY' || actual=$?
 import os, subprocess, sys, tty
 
 master, slave = os.openpty()
-tty.setraw(slave)
+if os.environ["CONFIRM"] == "eof":
+    os.write(master, b"\x04")
+else:
+    tty.setraw(slave)
+    os.write(master, b"\n")
 result = subprocess.run(["bash", "project/scripts/restore-menu.sh", *sys.argv[1:]],
                         stdin=slave, stdout=slave, timeout=10)
 os.set_blocking(master, False)
@@ -81,22 +107,29 @@ except BlockingIOError:
 sys.exit(result.returncode)
 PY
     [[ $actual == "$expected" ]] || fail "expected exit $expected, got $actual"
-    if [[ ${widget:-} != changed ]]; then
+    if [[ ${widget:-} != changed && ${confirm:-} != changed && ${confirm:-} != removed ]]; then
         cmp -s before.json project/apps.json || fail 'catalog was modified'
     fi
-    [[ ! -s home/calls || $(<home/calls) == 0 ]] || fail 'expected at most one call without flags'
+    if [[ ${confirm:-} != install ]]; then
+        [[ ! -s home/calls || $(<home/calls) == 0 ]] || fail 'unexpected apply or repeated preview'
+    fi
 }
 
 check_preview() {
     [[ -s home/calls ]] || fail 'missing preview'
     [[ $(<home/input) == "$1" ]] || fail "installer received $(<home/input)"
-    [[ $(<out) == 'preview report' && $(<err) == 'installer diagnostic' ]] || fail 'preview streams'
+    [[ $(<out) == 'preview report'*'Press Enter'* && $(<err) == 'installer diagnostic' ]] || fail 'preview streams'
+    [[ $(<home/prompt) == *'Install eligible applications from this selection?'* ]] || fail 'missing confirmation'
+    grep -Fxq -- --defaultno home/prompt || fail 'No must have focus'
+    grep -Fxq Install home/prompt || fail 'Install button'
+    grep -Fxq No home/prompt || fail 'No button'
 }
 
-touch home/{calls,dialog,input,rows}
+touch home/{calls,dialog,input,rows,prompt}
 initial_files=$(find project home | sort)
 run_menu 0 defaults
 check_preview "$(jq -c '[.apps[] | select(.default) | .id]' full.json)"
+[[ $(<home/prompt) != *'need review'* ]] || fail 'unexpected warning'
 jq -r '.apps[] | select(.preferred.type != "file") |
     [.id, "[\(.preferred.type)] \(.name)", if .default then "on" else "off" end] | @tsv' full.json >expected
 diff -u expected home/rows || fail 'catalog rows'
@@ -108,6 +141,7 @@ done
 
 preview=1 run_menu 1 $'jdk-latest\nbottom\n'
 check_preview '["bottom","jdk-latest"]'
+[[ $(<home/prompt) == *'need review'* && $(<home/prompt) == *'eligible'* ]] || fail 'missing review warning'
 
 label=$'--file $(: >injected) "quotes"  \'apostrophe\' \\n'
 jq --arg name "$label" '(.apps[] | select(.id=="bottom").name) = $name | .apps |= reverse' full.json >project/apps.json
@@ -119,7 +153,7 @@ cp full.json project/apps.json
 
 no_preview() {
     run_menu "$@"
-    [[ ! -s home/calls && ! -s home/input ]] || fail 'unexpected installer call'
+    [[ ! -s home/calls && ! -s home/input && ! -s home/prompt ]] || fail 'unexpected installer call or prompt'
     if [[ $1 == 2 && ! -s err ]]; then fail 'missing error diagnostic'; fi
 }
 
@@ -150,10 +184,36 @@ cp full.json project/apps.json
 
 for preview in 2 42; do
     run_menu 2 bottom
-    [[ $(<home/calls) == 0 && $(<home/input) == '["bottom"]' && $(<out) == 'preview report' &&
+    [[ ! -s home/prompt && $(<home/calls) == 0 && $(<home/input) == '["bottom"]' && $(<out) == 'preview report' &&
         $(<err) == *'installer diagnostic'* ]] || fail "fatal preview $preview"
 done
 unset preview
+
+for preview in 0 1; do
+    confirm=esc run_menu "$preview" bottom
+    check_preview '["bottom"]'
+    for apply in 0 1 2 42; do
+        expected_status=$apply
+        if (( apply > 2 )); then expected_status=2; fi
+        confirm=install run_menu "$expected_status" $'jdk-latest\nbottom\n'
+        [[ $(<home/calls) == $'0\n1\n--apply' ]] || fail 'installer arguments or order'
+        [[ $(<home/input) == $'["bottom","jdk-latest"]\n["bottom","jdk-latest"]' ]] || fail 'changed selection'
+        [[ $(<out) == 'preview report'*'apply results' &&
+           $(<err) == 'installer diagnostic'*'apply diagnostic'* ]] || fail 'lost apply output'
+    done
+done
+unset preview apply
+for confirm in eof error interrupt changed removed; do
+    run_menu 2 bottom
+    [[ $(<home/calls) == 0 && $(<err) == *'restore-menu:'* ]] || fail "$confirm at confirmation"
+    case $confirm in
+        eof) [[ ! -s home/prompt ]] || fail 'continued after EOF' ;;
+        changed|removed)
+            grep -q 'reopen' err || fail 'missing catalog warning'
+            cp full.json project/apps.json ;;
+    esac
+done
+unset confirm
 
 no_preview 2 bottom --apply
 no_preview 2 bottom bottom
@@ -176,4 +236,4 @@ bash project/scripts/restore-menu.sh </dev/null >out 2>err || status=$?
 
 [[ $(find project home | sort) == "$initial_files" ]] || fail 'unexpected files left in project or home'
 
-echo 'Restore menu preview and cancellation tests passed'
+echo 'Restore menu preview, confirmation and cancellation tests passed'

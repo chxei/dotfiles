@@ -25,9 +25,9 @@ Run the [offline checks](plan.md#verification) after each task. Record results a
 ### Review after Tasks 1–2
 
 - [x] Compare the preview calls, streams and exits with the [selection requirements](../spec/SPEC-restore-menu.md#choose-applications). Confirm no writes to the catalog, no saved selections and zero apply calls.
-- [ ] Review the preview with the user before enabling installation.
+- [x] The user approved the preview on 14 December 2026.
 
-**14 December 2026.** Preview is ready for review. The offline menu suite and both syntax checks passed. The recorder saw at most one call per run, always without flags. Preview statuses 0 and 1 passed through. Fatal and unexpected statuses returned 2. The tests checked separate output streams, unchanged catalog bytes and no new files in the project or home. A fallback change during selection stopped the handoff.
+**14 December 2026.** The offline menu suite and both syntax checks passed. The recorder saw at most one call per run, always without flags. Preview statuses 0 and 1 passed through. Fatal and unexpected statuses returned 2. The tests checked separate output streams, unchanged catalog bytes and no new files in the project or home. A fallback change during selection stopped the handoff.
 
 Real `dialog` 1.3-20250116 at 80×24 with a recording installer confirmed that Cancel and Esc made zero calls despite conflicting environment overrides. An empty selection also made zero calls. An undersized terminal produced an error. With `TERM=dumb`, the widget accepted Enter without displaying the choices properly. The menu now rejects that terminal before opening the checklist. No live installer, audit, package transaction or setup script ran.
 
@@ -35,9 +35,11 @@ Real `dialog` 1.3-20250116 at 80×24 with a recording installer confirmed that C
 
 **Dependencies** — 2 and preview review. **Scope** — S. **Files** — `scripts/restore-menu.sh`, `tests/restore-menu.sh`.
 
-- [ ] Leave the report readable until the user continues. After preview 0 or 1, show the [confirmation prompt](../spec/SPEC-restore-menu.md#preview-and-confirmation) with **No** focused. Explain fresh checks and warn about review findings on 1. No or Esc returns the preview status.
-- [ ] When the user chooses **Install**, compare the catalog again. Only if it still matches, send the identical JSON array with `--apply` as the only argument. Preserve installer output, errors and partial results. Never retry.
-- [ ] **Verify** recorded arguments, stdin and order for both preview statuses, declined and confirmed runs, apply exits 0, 1, 2 and unexpected exits. Expect zero apply calls if the catalog disappears, a fallback changes during confirmation, the prompt fails or input is interrupted.
+- [x] Leave the report readable until the user continues. After preview 0 or 1, show the [confirmation prompt](../spec/SPEC-restore-menu.md#preview-and-confirmation) with **No** focused. Explain fresh checks and warn about review findings on 1. No or Esc returns the preview status.
+- [x] When the user chooses **Install**, compare the catalog again. Only if it still matches, send the identical JSON array with `--apply` as the only argument. Preserve installer output, errors and partial results. Never retry.
+- [x] **Verify** recorded arguments, stdin and order for both preview statuses, declined and confirmed runs, apply exits 0, 1, 2 and unexpected exits. Expect zero apply calls if the catalog disappears, a fallback changes during confirmation, the prompt fails or input is interrupted.
+
+**14 December 2026.** The offline suite, both Bash syntax checks and whitespace checks passed. Preview exits 0 and 1 each reached confirmation. No and Esc preserved the preview status. The recorder received `["bottom","jdk-latest"]` twice on confirmation, first without flags and then with only `--apply`. Apply exits 0, 1 and 2 passed through. Exit 42 became 2 without a retry. Input loss, an interrupted or failed dialog, a changed fallback and a missing catalog all prevented apply.
 
 ## Task 4. Exercise the terminal flow
 
