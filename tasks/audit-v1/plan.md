@@ -1,12 +1,12 @@
 # Fedora catalog changes and application audit
 
-Implementation verified · [Final review](todo.md#final-review) approved on 14 December 2026 · Based on the [approved catalog changes](../spec/SPEC-app-catalog-variants.md), [audit specification](../spec/SPEC-app-audit.md) and [capability map](../spec/capability-map.md).
+Implementation verified · [Final review](todo.md#final-review) approved on 14 December 2026 · Based on the [approved catalog changes](../../spec/SPEC-app-catalog-variants.md), [audit specification](../../spec/SPEC-app-audit.md) and [capability map](../../spec/capability-map.md).
 
 ## Outcome
 
 On Fedora 45 KDE, run one read-only command to see which apps are missing, installed through another source, duplicated or visibly broken. The same observations feed a terminal report and a JSON report for the future installer. Complete the catalog changes before building the audit.
 
-The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/todo.md) document the original catalog. At revision `5bf96db`, its offline checks passed with 29 defaults, 26 opt-ins and 14 detection-only entries. The revised catalog has 66 apps after removing two optional CLI tools and one detection-only app. Check membership by ID.
+The [previous plan](../catalog-v1/plan.md) and [completed checklist](../catalog-v1/todo.md) document the original catalog. At revision `5bf96db`, its offline checks passed with 29 defaults, 26 opt-ins and 14 detection-only entries. The revised catalog has 66 apps after removing two optional CLI tools and one detection-only app. Check membership by ID.
 
 | Change | Expected result |
 |---|---|
@@ -19,7 +19,7 @@ The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/tod
 1. **Catalog.** Extend the existing jq validator. Apply the same source checks and target uniqueness rules to `preferred`, ordered `fallbacks` and detection-only `alternatives`. Keep unrelated data unchanged. Resolve old selections before deduplicating IDs.
 2. **Collection.** Use Bash 5 for the command and local probes. Validate the entire catalog before the first probe. Read each needed inventory once where possible and inspect only known file targets. Record empty, failed and successful checks separately. Use local metadata when manager commands could write logs, update caches or run hooks.
 3. **Reporting.** Use jq 1.8 to combine observations by catalog ID and distinct installation. Render both formats from one report. Preserve order and per-source reasons. Until a probe is available, mark the affected check unresolved. A successful partial search cannot prove absence.
-4. **Installer boundary.** Audit every candidate, including fallbacks. A lower-priority copy can satisfy a selection. Only confirmed absence permits the future installer to consider an attempt. The [handoff rules](../spec/SPEC-app-audit.md#one-installation-per-app) govern retries and stopping after success. This phase makes zero installation attempts.
+4. **Installer boundary.** Audit every candidate, including fallbacks. A lower-priority copy can satisfy a selection. Only confirmed absence permits the future installer to consider an attempt. The [handoff rules](../../spec/SPEC-app-audit.md#one-installation-per-app) govern retries and stopping after success. This phase makes zero installation attempts.
 
 ## Order and review points
 

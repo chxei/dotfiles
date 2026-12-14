@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Audit implemented, verified and approved · [Installer handoff](#installer-handoff) · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Audit implemented, verified and approved · [Installer handoff](#installer-handoff) · [Plan](plan.md) · [Catalog changes](../../spec/SPEC-app-catalog-variants.md) · [Audit contract](../../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -18,7 +18,7 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 **Dependencies** — 1. **Scope** — M. **Files** — `apps.json`, `scripts/resolve-app-ids.jq`, `tests/app-catalog.sh`.
 
 - [x] Make `krokiet` the single default for both old IDs. Resolve `czkawka` before deduplicating selected IDs in the small jq filter. Preserve unrelated choices.
-- [x] Use the Cargo crate `krokiet` with the [latest stable GitHub binary](../spec/SPEC-app-catalog-variants.md#krokiet-replaces-czkawka) as its only fallback. Record the existing target once. Keep the GTK Flatpak solely in `alternatives`.
+- [x] Use the Cargo crate `krokiet` with the [latest stable GitHub binary](../../spec/SPEC-app-catalog-variants.md#krokiet-replaces-czkawka) as its only fallback. Record the existing target once. Keep the GTK Flatpak solely in `alternatives`.
 - [x] **Verify** that either ID or both together yield one Krokiet selection. Assert the repository, exact asset, path, source roles and 29 default IDs in the catalog suite. The intermediate inventory had 68 rows.
 
 ## Task 3. Add Fedora OpenJDK with JMODs
@@ -26,7 +26,7 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 **Dependencies** — 1, after 2 for the final inventory. **Scope** — M. **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`, `spec/SPEC-app-catalog.md`, `spec/SPEC-app-catalog-variants.md`.
 
 - [x] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora without fallbacks. Keep GraalVM and JDK 11 detection-only.
-- [x] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
+- [x] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../../spec/SPEC-app-catalog-variants.md#success-criteria).
 - [x] **Verify** that validation is independent of app IDs, reordered data passes and the exact inventory has 29 defaults, 25 opt-ins and 12 detection-only entries.
 
 ### Review after Tasks 1–3
@@ -42,7 +42,7 @@ The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite
 
 - [x] Resolve inputs relative to the script and validate before probing. On invalid input, invalid arguments or missing core tools, exit 2 with a useful diagnostic on stderr and no usable report.
 - [x] Check exact application IDs, scope and origin in both Flatpak inventories. Ignore runtimes. Distinguish empty results from failed or malformed inventories.
-- [x] Produce terminal and `--json` output from one result in catalog order. Use the [approved fields](../spec/SPEC-app-audit.md#json-contract-for-scripts) and group summaries. Report unimplemented checks as unchecked.
+- [x] Produce terminal and `--json` output from one result in catalog order. Use the [approved fields](../../spec/SPEC-app-audit.md#json-contract-for-scripts) and group summaries. Report unimplemented checks as unchecked.
 - [x] **Verify** with `bash tests/app-audit.sh` against a small catalog from a different working directory. Cover preferred, user-only, wrong remote, both scopes, absent and failed probes. Assert exits 0, 1 and 2 and no probes after validation failure.
 
 ## Task 5. Match installed RPMs to their sources
@@ -117,7 +117,7 @@ Both suites and Bash syntax checks passed on 14 December 2026. The live audit fo
 
 On 14 December 2026 both suites passed twice from outside the checkout with fresh temporary homes. Input hashes and Git status were identical before and after each run. The restricted audit fixtures covered exits 0, 1 and 2. No command traps fired. An additional check with the real npm command and a temporary empty prefix left its home and project trees unchanged.
 
-The live terminal and JSON reports both exited 0 and agreed on all 66 rows. They found 58 apps with no unchecked, duplicate, broken or legacy findings. All eight absences were defaults. Local presence cannot confirm runtime health. See the [verification scope](../spec/SPEC-app-audit.md#verification-scope).
+The live terminal and JSON reports both exited 0 and agreed on all 66 rows. They found 58 apps with no unchecked, duplicate, broken or legacy findings. All eight absences were defaults. Local presence cannot confirm runtime health. See the [verification scope](../../spec/SPEC-app-audit.md#verification-scope).
 
 | Finding | Catalog IDs |
 |---|---|
@@ -127,11 +127,11 @@ The live terminal and JSON reports both exited 0 and agreed on all 66 rows. They
 
 ### Final review
 
-- [x] Check the [seven audit criteria](../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
+- [x] Check the [seven audit criteria](../../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
 - [x] The user reviewed and approved the audit report on 14 December 2026.
 
 ### Installer handoff
 
-The user approved the [installer specification](../spec/SPEC-app-installer.md) on 14 December 2026. The next step is to plan the installer for review. The [restore menu](../spec/capability-map.md) follows the installer.
+The user approved the [installer specification](../../spec/SPEC-app-installer.md) on 14 December 2026. The next step is to plan the installer for review. The [restore menu](../../spec/capability-map.md) follows the installer.
 
 For installer tests, the seven source differences above all count as existing installs. Skip them. Only a selected, installable ID with a fresh, fully checked `missing` result is eligible. Respect each source's repository restrictions. Try the next approved fallback only after a clean failure and freshly confirmed absence. Stop on success, residue or uncertainty. Never execute detection alternatives.

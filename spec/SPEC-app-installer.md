@@ -6,7 +6,7 @@ Approved on 14 December 2026 · [`app-installer` in the approved map](capability
 
 When rebuilding my Fedora KDE workstation, I want to preview a selection, install only apps confirmed missing and see what changed. A rerun must leave existing copies alone, regardless of source. A failed method must never lead to a second copy.
 
-The installer owns preview, package transactions, verified downloads and post-install checks. The catalog decides which sources are acceptable. The audit supplies local evidence. Use the observations in the [installer handoff](../tasks/todo.md#installer-handoff) only as a test fixture.
+The installer owns preview, package transactions, verified downloads and post-install checks. The catalog decides which sources are acceptable. The audit supplies local evidence. Use the observations in the [installer handoff](../tasks/audit-v1/todo.md#installer-handoff) only as a test fixture.
 
 ## Commands and selection
 
@@ -147,7 +147,7 @@ bash tests/app-installer.sh
 ```
 
 1. **Selection and preview.** Verify 29 defaults (15 DNF, 12 system Flathub, two Cargo), 25 opt-ins and 12 detection-only records. Reject positional IDs in both modes. Test menu input with opt-ins, an empty array, missing or malformed input and mixed valid and invalid IDs. None may implicitly select defaults. Test a small renamed catalog, reversed order, all exit codes and another working directory. Preview twice with identical results, no writes, no network and no install calls.
-2. **Handoff replay.** With the [approved audit observations](../tasks/todo.md#task-10-verify-the-full-audit-offline) and prerequisites available, preview eight missing defaults and skip 21. Selecting `krokiet`, `7zz`, `zoxide`, `beekeeper-studio`, `cpu-x`, `hardware-probe` and `protonup-qt` produces seven skips and zero attempts. Never hard-code those observations.
+2. **Handoff replay.** With the [approved audit observations](../tasks/audit-v1/todo.md#task-10-verify-the-full-audit-offline) and prerequisites available, preview eight missing defaults and skip 21. Selecting `krokiet`, `7zz`, `zoxide`, `beekeeper-studio`, `cpu-x`, `hardware-probe` and `protonup-qt` produces seven skips and zero attempts. Never hard-code those observations.
 3. **Safety.** Exercise a user Flatpak, alternative RPM, legacy GTK alone, duplicates, broken links, unknown origin, unmounted drive, incomplete and fatal reports, changed catalog and competing runs. A copy appearing after preview or during staging prevents installation. Unrelated unchecked rows do not suppress eligible IDs.
 4. **Attempts.** Either or both Krokiet IDs yield one selection. Assert one Cargo success and no lookup, or one clean failure, a fresh audit, one release lookup and one verified asset fetch. Test multiple ordered fallbacks on another ID. Stop on exhaustion, residue despite `missing`, interrupted transactions, successful commands with failed verification and every uncertain result. Trap any attempt to install an alternative.
 5. **Managers.** Check exact arguments, identity and post-install evidence for every manager. Test `qalc` → `qalculate`, `ShellCheck`, `bottom` → `btm`, scoped npm, normalized pipx, a Go lookalike and launcher collisions. Verify scope and remote for Flatpaks. A successful rerun makes zero transactions.
