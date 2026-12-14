@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Catalog complete · Awaiting review before Task 4 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Audit in progress · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -32,7 +32,7 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 ### Review after Tasks 1–3
 
 - [x] Run the catalog checks twice. Compare `git diff 5bf96db -- apps.json` with the two approved inventory changes and verify the 15 DNF, 12 system Flathub and 2 Cargo defaults.
-- [ ] Review Krokiet, JDK and fallback policy with the user before starting the audit. No installer or menu changes.
+- [x] Review Krokiet, JDK and fallback policy with the user before starting the audit. The review changed downloads to the latest stable release only.
 
 The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite also passed from a separate working directory with read-only inputs, an empty home and a restricted command path. All 67 unrelated records matched the baseline. The installer will enforce repository isolation, digest verification and stopping after success.
 
@@ -40,10 +40,10 @@ The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite
 
 **Dependencies** — 1–3. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [ ] Resolve inputs relative to the script and validate before probing. On invalid input, invalid arguments or missing core tools, exit 2 with a useful diagnostic on stderr and no usable report.
-- [ ] Check exact application IDs, scope and origin in both Flatpak inventories. Ignore runtimes. Distinguish empty results from failed or malformed inventories.
-- [ ] Produce terminal and `--json` output from one result in catalog order. Use the [approved fields](../spec/SPEC-app-audit.md#json-contract-for-scripts) and group summaries. Report unimplemented checks as unchecked.
-- [ ] **Verify** with `bash tests/app-audit.sh` against a small catalog from a different working directory. Cover preferred, user-only, wrong remote, both scopes, absent and failed probes. Assert exits 0, 1 and 2 and no probes after validation failure.
+- [x] Resolve inputs relative to the script and validate before probing. On invalid input, invalid arguments or missing core tools, exit 2 with a useful diagnostic on stderr and no usable report.
+- [x] Check exact application IDs, scope and origin in both Flatpak inventories. Ignore runtimes. Distinguish empty results from failed or malformed inventories.
+- [x] Produce terminal and `--json` output from one result in catalog order. Use the [approved fields](../spec/SPEC-app-audit.md#json-contract-for-scripts) and group summaries. Report unimplemented checks as unchecked.
+- [x] **Verify** with `bash tests/app-audit.sh` against a small catalog from a different working directory. Cover preferred, user-only, wrong remote, both scopes, absent and failed probes. Assert exits 0, 1 and 2 and no probes after validation failure.
 
 ## Task 5. Match installed RPMs to their sources
 
