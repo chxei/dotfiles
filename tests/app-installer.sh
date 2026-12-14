@@ -269,7 +269,6 @@ mv bin/disabled bin/cargo
 
 # Reproduce the approved audit on disk with the real audit and local inventories.
 cp full.json "$catalog"
-mkdir -p data/bin/appimages opt home/.local/bin home/go/bin home/node_modules
 cat >bin/mountpoint <<'SH'
 #!/bin/bash
 echo "$0 $*" >>"$HOME/calls"
@@ -302,29 +301,36 @@ others='["krokiet","7zz","zoxide","beekeeper-studio","cpu-x","hardware-probe","p
 jq --argjson missing "$missing" --argjson others "$others" '
     [.apps[] | select(.id | IN($missing[], $others[]) | not) | .preferred]
 ' full.json >installed
-SYSTEM=$(jq -r '.[] | select(.type=="flatpak") | [.appId,.remote] | @tsv' installed)
-jq -r '.[] | select(.type=="dnf") | [.package,"\(.package)-1-2.x86_64"] | @tsv' installed >rpms
-printf 'version = "1.0"\n\n[nevras]\n' >origins
-jq -r '.[] | select(.type=="dnf") | "\"\(.package)-1-2.x86_64\" = {from_repo = \"\(.repo // "updates")\"}"' installed >>origins
-for package in '@angular/cli' '@openai/codex'; do
-    mkdir -p "home/node_modules/$package"
-    printf '{"name":"%s","version":"1"}\n' "$package" >"home/node_modules/$package/package.json"
-done
-cp bin/forbidden home/go/bin/cod
-for name in 7zz zoxide; do cp bin/forbidden "home/.local/bin/$name"; done
-cp bin/forbidden data/bin/linux_krokiet_x86_64
-for name in beekeeper_studio cpux hardware_probe protonupqt; do
-    cp bin/forbidden "data/bin/appimages/$name.appimage"
-done
-while IFS=$'\t' read -r root path; do
-    [[ $root != data-bin ]] || root=data/bin
-    mkdir -p "$root/$(dirname "$path")"
-    cp bin/forbidden "$root/$path"
-done < <(jq -r '.[] | select(.type=="file") | [.root,.path] | @tsv' installed)
+seed_handoff() {
+    local package name root path
+    USER_APPS=''
+    mkdir -p data/bin/appimages opt home/.local/bin home/go/bin home/node_modules
+    SYSTEM=$(jq -r '.[] | select(.type=="flatpak") | [.appId,.remote] | @tsv' installed)
+    jq -r '.[] | select(.type=="dnf") | [.package,"\(.package)-1-2.x86_64"] | @tsv' installed >rpms
+    printf 'version = "1.0"\n\n[nevras]\n' >origins
+    jq -r '.[] | select(.type=="dnf") | "\"\(.package)-1-2.x86_64\" = {from_repo = \"\(.repo // "updates")\"}"' installed >>origins
+    for package in '@angular/cli' '@openai/codex'; do
+        mkdir -p "home/node_modules/$package"
+        printf '{"name":"%s","version":"1"}\n' "$package" >"home/node_modules/$package/package.json"
+    done
+    cp bin/forbidden home/go/bin/cod
+    for name in 7zz zoxide; do cp bin/forbidden "home/.local/bin/$name"; done
+    cp bin/forbidden data/bin/linux_krokiet_x86_64
+    for name in beekeeper_studio cpux hardware_probe protonupqt; do
+        cp bin/forbidden "data/bin/appimages/$name.appimage"
+    done
+    while IFS=$'\t' read -r root path; do
+        [[ $root != data-bin ]] || root=data/bin
+        mkdir -p "$root/$(dirname "$path")"
+        cp bin/forbidden "$root/$path"
+    done < <(jq -r '.[] | select(.type=="file") | [.root,.path] | @tsv' installed)
+}
+seed_handoff
 
 fixture_state() {
-    find project data opt home bin -not -path 'home/calls' -printf '%p %m %s %l\n' | sort
-    find project data opt home bin -type f -not -path 'home/calls' -exec sha256sum {} + | sort
+    # The command log and the apply process ID belong to the test harness.
+    find project data opt home bin -not -path home/calls -not -path home/pid -printf '%p %m %s %l\n' | sort
+    find project data opt home bin -type f -not -path home/calls -not -path home/pid -exec sha256sum {} + | sort
     sha256sum rpms origins
 }
 
@@ -961,6 +967,10 @@ build=$package-1-2.x86_64
 if [[ $mode == wrong-build ]]; then build=$package-2-2.x86_64; fi
 printf '%s\t%s\n' "$package" "$build" >>"$HOME/../rpms"
 printf '"%s" = {from_repo = "%s"}\n' "$build" "$repo" >>"$HOME/../origins"
+if [[ $mode == with-library ]]; then
+    printf 'library\tlibrary-1:2-3.noarch\n' >>"$HOME/../rpms"
+    echo '"library-1:2-3.noarch" = {from_repo = "updates"}' >>"$HOME/../origins"
+fi
 if [[ $mode == partial ]]; then exit 1; fi
 SH
 chmod +x bin/dnf5 bin/sudo
@@ -1284,4 +1294,76 @@ for mode in cancel interrupted; do
     apply_check 2 '["demo","krokiet"]'
     grep -q 'Second .*unprocessed' out && ! grep -q '^cargo' home/calls || fail "Flatpak cancellation: $mode"
 done
+
+# DNF resolved library as a dependency. Its new RPM must suppress the
+# following selection, even though both apps were missing at preview.
+reset_rpms
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"parent","name":"Parent","default":true,"preferred":{"type":"dnf","package":"parent"},"alternatives":[]},
+  {"id":"child","name":"Child","default":true,"preferred":{"type":"dnf","package":"library"},"alternatives":[]}
+]}
+JSON
+echo with-library >home/transaction
+preview 0 '' --defaults
+[[ $(grep -c 'would install' out) == 2 ]] || fail 'dependency preview'
+apply_check 0 '' --defaults
+[[ $(grep '^resolve' home/calls) == "$fedora_request parent" ]] &&
+    grep -q '^Child .*skip.*library.*updates' out || fail 'requested a dependency twice'
+
+# Rebuild the original handoff independently of all the fault injections.
+mv home previous-home
+mv data previous-data
+mv opt previous-opt
+mkdir -p 'home/cargo root/bin'
+echo '{"installs":{}}' >'home/cargo root/.crates2.json'
+echo success >home/cargo-mode
+cp fedora-config home/config
+reset_rpms
+reset_flatpaks
+seed_handoff
+cp full.json "$catalog"
+jq -e '
+    [.apps[] | select(.default) | .preferred] as $defaults
+    | ($defaults | length) == 29 and
+      ([$defaults[] | select(.type=="dnf")] | length) == 15 and
+      ([$defaults[] | select(.type=="flatpak" and .scope=="system" and .remote=="flathub")] | length) == 12 and
+      ([$defaults[] | select(.type=="cargo")] | length) == 2
+' "$catalog" >/dev/null || fail 'defaults by source'
+preview 0 '' --defaults
+cmp first out || fail 'recreated handoff differs from preview'
+no_attempts() {
+    ! grep -Eq '^(cargo |config |resolve |commit |fetch |signature )|flatpak (remotes|remote-info|install)' home/calls &&
+        ! grep -q 'Attempt ·' out
+}
+apply_check 0 "$others"
+[[ $(grep -c ' · skip · .*different-source' out) == 7 ]] && no_attempts ||
+    fail 'existing different-source apps must suppress every method'
+
+apply_check 0 '' --defaults
+[[ $(grep -c ' · skip · ' out) == 21 && $(grep -c ' · installed · ' out) == 8 &&
+    $(grep -c '^[^ ]' out) == 29 && $(grep -c 'Attempt ·' out) == 8 ]] || fail 'handoff apply counts'
+sed -n 's/.*(\([a-z0-9-]*\)) · installed · .*/\1/p' out >verified
+diff -u proposals verified || fail 'installed IDs differ from the preview'
+cat >expected-transactions <<EOF
+$flatpak_system app/com.anydesk.Anydesk/x86_64/stable
+cargo bottom
+$fedora_request goverlay
+$flatpak_system app/io.gitlab.metadatacleaner.metadatacleaner/x86_64/stable
+$fedora_request micro
+$fedora_request qalculate
+$fedora_request ShellCheck
+$fedora_request zpaq
+EOF
+diff -u expected-transactions <(grep -E '^resolve |^cargo |flatpak install |^fetch ' home/calls) ||
+    fail 'unexpected handoff transaction or source'
+[[ $(grep -c '^commit ' home/calls) == 5 && $(grep -c 'installed · Verified RPM build .*updates' out) == 5 &&
+    $(grep -c 'installed · found system flathub' out) == 2 ]] &&
+    grep -q 'installed · found cargo bottom .*bin/btm' out || fail 'handoff verification evidence'
+
+before=$(fixture_state)
+apply_check 0 '' --defaults
+[[ $(grep -c ' · skip · ' out) == 29 && $(grep -c '^[^ ]' out) == 29 ]] && no_attempts ||
+    fail 'second apply requested transactions'
+[[ $(fixture_state) == "$before" ]] || fail 'rerun changed the installed inventory or project'
 echo 'Installer checks passed'

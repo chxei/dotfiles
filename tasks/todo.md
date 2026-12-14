@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Flatpak checks complete, default replay pending · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Flatpak and defaults replay ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -156,12 +156,17 @@ All three offline suites, syntax checks and whitespace checks passed. The fixtur
 
 **Dependencies** — 7, 9, 10, 11. **Scope** — S. **Files** — `tests/app-installer.sh`.
 
-- [ ] Exercise the 29 defaults with the actual audit over changing temporary inventories. Check 15 DNF, 12 system Flathub and two Cargo preferences. In the [handoff case](audit-v1/todo.md#task-10-verify-the-full-audit-offline), expect eight verified installs, 21 skips and zero transactions on rerun.
-- [ ] **Verify** all seven existing different-source selections produce zero attempts. Simulate an earlier transaction installing a later selection as a dependency and confirm the later selection is skipped.
+- [x] Exercise the 29 defaults with the actual audit over changing temporary inventories. Check 15 DNF, 12 system Flathub and two Cargo preferences. In the [handoff case](audit-v1/todo.md#task-10-verify-the-full-audit-offline), expect eight verified installs, 21 skips and zero transactions on rerun.
+- [x] **Verify** all seven existing different-source selections produce zero attempts. Simulate an earlier transaction installing a later selection as a dependency and confirm the later selection is skipped.
 
 ### Review after Tasks 11–12
 
-- [ ] Compare each proposed change with the attempted source and the post-install evidence. Inspect the second run for zero install or download requests.
+- [x] Compare each proposed change with the attempted source and the post-install evidence. Inspect the second run for zero install or download requests.
+- [ ] Review the Flatpak and defaults replay results with the user before starting npm and pipx.
+
+**Offline replay.** The full catalog contained 15 DNF, 12 system Flathub and two Cargo defaults. Rebuilding the handoff fixture reproduced the original preview exactly. The eight simulated installations matched the proposed IDs and source order. The real audit confirmed five RPMs from Updates (`goverlay`, `micro`, `qalculate`, `ShellCheck` and `zpaq`), AnyDesk and Metadata Cleaner from system Flathub and the Cargo crate `bottom` with its `btm` executable. The other 21 defaults were skipped.
+
+The second apply skipped all 29 defaults, made zero installation or download requests and left the fixture inventories and project unchanged. Selecting the seven existing different-source apps separately made zero attempts. When DNF installed a later selection as a dependency, the fresh audit skipped that selection. All three offline suites, both syntax checks and whitespace checks passed. No network requests, real installs or elevated operations ran.
 
 ## Task 13. Install scoped npm packages
 
