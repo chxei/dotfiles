@@ -67,21 +67,32 @@ def rpms($list; $preferred):
          copy($source; "preferred")
        else copy($source; "other") end);
 
+def executable($file; $match):
+  copy(.; $match)
+  | .paths = [$file.path]
+  | .owner = $file.owner
+  | .identity = ($file.identity | select(length > 0) // null)
+  | .problems = [$file.problem | select(length > 0)];
+
 def files($inv):
   $inv.files[.root + "/" + .path] as $file
   | (if $file == null then unchecked(.; "file inventory unavailable")
      elif $file.error != "" then unchecked(.; $file.error) else empty end),
     (if $file and ($file.identity != "" or $file.problem != "") then
-       copy({type:"file",root,path}; "other")
-       | .paths = [$file.path]
-       | .owner = $file.owner
-       | .identity = ($file.identity | select(length > 0) // null)
-       | .problems = [$file.problem | select(length > 0)]
+       {type:"file",root,path} | executable($file; "other")
      else empty end);
+
+def managed($list; $preferred):
+  if $list == null then unchecked(.; "\(.type) inventory unavailable")
+  else . as $expected
+    | ($list[] | select(.package == $expected.package)) as $file
+    | (if $file.error != "" then unchecked(.; $file.error) else empty end),
+      executable($file; if . == $preferred then "preferred" else "other" end)
+  end;
 
 # Prefer managed evidence when several paths point to one executable.
 def combine_paths:
-  .[0] + {paths: ([.[].paths[]] | unique), problems: ([.[].problems[]] | unique)};
+  min_by(.source.type == "file") + {paths: ([.[].paths[]] | unique), problems: ([.[].problems[]] | unique)};
 
 def merge_copies:
   [.[] | select(.source.type == "dnf")] as $rpms
@@ -100,6 +111,7 @@ def observe($inv; $preferred):
   | (if .type == "flatpak" then flatpaks($inv; $preferred)
      elif .type == "dnf" or .format == "rpm" then rpms($inv.rpm; $preferred)
      elif .root then files($inv)
+     elif .type == "cargo" then managed($inv.cargo; $preferred)
      else unchecked(.; "check not yet implemented") end)
   | if .match and $expected.type == "download" and $expected == $preferred then
       (.match = "unverified"), unchecked($expected; "download origin unverified")
@@ -149,7 +161,7 @@ def terminal:
 .[0] as $catalog
 | (.[1:] | add // {}) as $raw
 | {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory),
-   rpm: ($raw | rpm_inventory), files: $raw.files} as $inv
+   rpm: ($raw | rpm_inventory), files: $raw.files, cargo: $raw.cargo} as $inv
 | {apps: ($catalog.apps | map(row($inv)))}
 | (if $mode == "json" then . else terminal end),
   (if any(.apps[]; .unchecked != []) then "" | halt_error(1) else empty end)

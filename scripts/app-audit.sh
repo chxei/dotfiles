@@ -115,10 +115,56 @@ collect_files() {
     done | jq -s '{files:from_entries}'
 }
 
+# Cargo records the names it installed, which can differ from the crate name.
+# Reading the registry directly avoids running Cargo and its configuration.
+collect_cargo() {
+    local root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-${HOME:-}/.cargo}} info records
+    local package bin path identity problem error
+    if [[ $root != /* || $root == /.cargo ]]; then
+        echo '{"cargo":null}'
+        return
+    fi
+    if ! info=$(LC_ALL=C stat -L -- "$root" 2>&1); then
+        if [[ $info == *': No such file or directory' && ! -L $root ]]; then
+            echo '{"cargo":[]}'
+        else
+            echo '{"cargo":null}'
+        fi
+        return
+    fi
+    if [[ ! -f $root/.crates2.json ]] || ! records=$(jq -sr --argjson catalog "$catalog" '
+        [$catalog.apps[] | (.preferred, .fallbacks[]?, .alternatives[])
+         | select(.type=="cargo") | .package] as $wanted
+        | if length != 1 or (.[0].installs | type) != "object" then error("invalid registry") end
+        | .[0].installs | to_entries[]
+        | (.key | split(" ")) as $key
+        | if ($key|length) < 3 or ($key[0]|test("^[a-zA-Z0-9_-]+$")|not) then error("invalid crate") end
+        | select($key[0] | IN($wanted[]))
+        | .value.bins
+        | if type != "array" or length == 0 then error("missing executables") end
+        | .[] | if test("\\A[A-Za-z0-9_][A-Za-z0-9_.+-]*\\z") then [$key[0], .] | @tsv
+                else error("invalid executable name") end' "$root/.crates2.json" 2>/dev/null); then
+        echo '{"cargo":null}'
+        return
+    fi
+    while IFS=$'\t' read -r package bin; do
+        [[ $package ]] || continue
+        path=$root/bin/$bin
+        inspect_file "$path"
+        [[ $identity || $problem || $error ]] || problem='missing executable'
+        jq -n --arg package "$package" --arg path "$path" --arg identity "$identity" \
+            --arg problem "$problem" --arg error "$error" \
+            '{$package,$path,$identity,$problem,$error}' || return 2
+    done <<<"$records" | jq -s '{cargo:.}'
+}
+
 collect() {
     printf '%s\n' "$catalog"
     if [[ " $types " == *" file "* ]]; then
         collect_files || return 2
+    fi
+    if [[ " $types " == *" cargo "* ]]; then
+        collect_cargo || return 2
     fi
     if [[ " $types " == *" flatpak "* ]]; then
         probe system flatpak list --app --system --columns=application,origin || return 2

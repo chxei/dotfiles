@@ -81,7 +81,7 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 **Dependencies** — 2, 7. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
 - [ ] Use Cargo installation records for the `bottom` and `krokiet` crates and exact Go package paths from local build metadata. Avoid inferring an installation from an executable name alone.
-- [ ] Show Cargo, the standalone binary and legacy Czkawka under one Krokiet ID. Mark the old GTK frontend as legacy. Keep separate copies visible.
+- [x] Show Cargo, the standalone binary and legacy Czkawka under one Krokiet ID. Mark the old GTK frontend as legacy. Keep separate copies visible.
 - [ ] **Verify** Cargo only, binary only, GTK only, both frontends, neither, failed inventory and unavailable drive. Test `btm`, a Go path mismatch and one executable observed through two sources.
 
 ### Review after Tasks 7–8

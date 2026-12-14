@@ -323,4 +323,70 @@ audit 1 --json
 expect '.apps[1] | .status=="found" and .copies[0].match=="unverified" and (.unchecked|length)==1'
 [[ ! -e "$HOME/launched" ]] || fail 'executed a download'
 
+# Cargo's installation record binds each crate to its actual executable names.
+unset CARGO_HOME CARGO_INSTALL_ROOT
+mkdir -p "$HOME/.cargo/bin"
+crates=$HOME/.cargo/.crates2.json
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"krokiet","name":"Krokiet","default":true,
+   "preferred":{"type":"cargo","package":"krokiet"},
+   "fallbacks":[{"type":"download","format":"binary","provider":"github","repository":"qarmin/czkawka",
+      "asset":"linux_krokiet_x86_64","root":"data-bin","path":"linux_krokiet_x86_64"}],
+   "alternatives":[{"type":"flatpak","scope":"system","remote":"flathub","appId":"com.github.qarmin.czkawka"}]},
+  {"id":"bottom","name":"Bottom","default":true,"alternatives":[],
+   "preferred":{"type":"cargo","package":"bottom"}}
+]}
+JSON
+SYSTEM=''
+echo '{"installs":{}}' >"$crates"
+audit 0 --json
+expect 'all(.apps[]; .status=="missing")'
+MOUNT_EXIT=1
+audit 1 --json
+expect '.apps[0].status=="unknown" and .apps[1].status=="missing"'
+MOUNT_EXIT=0
+legacy=$'com.github.qarmin.czkawka\tflathub'
+SYSTEM=$legacy
+audit 0 --json
+expect '.apps[0] | .findings==["different-source","legacy"] and (.copies|length)==1'
+SYSTEM=''
+binary=data/bin/linux_krokiet_x86_64
+cp data/bin/mornye "$binary"
+audit 0 --json
+expect '.apps[0] | .status=="found" and .findings==["different-source"] and (.copies|length)==1'
+echo '{"installs":{"bottom-other 1.0.0 (registry+demo)":{"bins":["btm"]}}}' >"$crates"
+cp data/bin/mornye "$HOME/.cargo/bin/btm"
+audit 0 --json
+expect '.apps[1].status=="missing"'
+cat >"$crates" <<'JSON'
+{"installs":{"bottom 1.0.0 (registry+demo)":{"bins":["btm"]},
+             "krokiet 1.0.0 (registry+demo)":{"bins":["krokiet"]}}}
+JSON
+mv "$binary" "$HOME/.cargo/bin/krokiet"
+audit 0 --json
+expect 'all(.apps[]; .status=="found" and .findings==[] and .copies[0].match=="preferred")
+    and (.apps[1].copies[0].paths[0]|endswith("/btm"))'
+ln -s "$HOME/.cargo/bin/krokiet" "$binary"
+audit 0 --json
+expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source.type=="cargo"
+    and (.copies[0].paths|length)==2'
+mv "$binary" data/bin/linked
+cp "$HOME/.cargo/bin/krokiet" "$binary"
+SYSTEM=$legacy
+audit 0 --json
+expect '.apps[0] | .findings==["duplicate","different-source","legacy"] and (.copies|length)==3'
+mv "$HOME/.cargo/bin/btm" "$HOME/.cargo/bin/btm-old"
+audit 0 --json
+expect '.apps[1] | .status=="found" and .findings==["broken"]'
+for corrupt in '' 'invalid' '{"installs":{"bottom 1.0.0 (registry+demo)":{"bins":["../btm"]}}}'; do
+    printf '%s' "$corrupt" >"$crates"
+    audit 1 --json
+    expect '.apps[0].status=="found" and (.apps[0].unchecked|length)==1 and .apps[1].status=="unknown"'
+done
+mv "$crates" "$crates.bak"
+audit 1 --json
+expect '.apps[1].status=="unknown"'
+[[ ! -e "$HOME/launched" ]] || fail 'executed a Cargo tool'
+
 echo 'Audit checks passed'
