@@ -66,18 +66,24 @@ def source_key:
     elif .type == "download" then download_key
     else error("unknown source type \(.type)") end;
 
+def source_keys($role):
+  .[$role] | to_entries[] | .key as $n | .value
+  | try (check($role != "fallbacks" or .type != "file"; "file cannot be a fallback")
+         | source_key)
+    catch error("\($role)[\($n)]: \(.)");
+
 def validate_app:
-  fields(["id","name","default","preferred","alternatives"]; [])
+  fields(["id","name","default","preferred","alternatives"]; ["fallbacks"])
+  | {fallbacks: []} + .
   | check(.id | matches("[a-z0-9]+(?:-[a-z0-9]+)*"); "invalid id")
   | check(.name | type == "string" and test("\\S") and (test("[[:cntrl:]]") | not); "invalid name")
   | check(.default | type == "boolean"; "default must be boolean")
   | check(.alternatives | type == "array"; "alternatives must be an array")
+  | check(.fallbacks | type == "array"; "fallbacks must be an array")
   | (.preferred | try source_key catch error("preferred: \(.)")) as $preferred
   | check(.default == false or .preferred.type != "file"; "file cannot be a default")
-  | {id, sources: [$preferred,
-      (.alternatives | to_entries[] | .key as $n | .value
-        | try source_key catch error("alternatives[\($n)]: \(.)"))
-    ]};
+  | check(.preferred.type != "file" or .fallbacks == []; "detection-only app cannot have fallbacks")
+  | {id, sources: [$preferred, source_keys("fallbacks"), source_keys("alternatives")]};
 
 check(length == 1; "expected exactly one JSON document")
 | .[0] | fields(["apps"]; [])

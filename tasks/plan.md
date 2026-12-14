@@ -1,6 +1,6 @@
 # Fedora catalog changes and application audit
 
-Plan for review · Based on the [approved catalog changes](../spec/SPEC-app-catalog-variants.md), [audit specification](../spec/SPEC-app-audit.md) and [capability map](../spec/capability-map.md).
+Implementation in progress · Based on the [approved catalog changes](../spec/SPEC-app-catalog-variants.md), [audit specification](../spec/SPEC-app-audit.md) and [capability map](../spec/capability-map.md).
 
 ## Outcome
 
@@ -64,4 +64,4 @@ Use temporary fixtures and a restricted command path. Verify both output streams
 
 ## Scope and open questions
 
-No outstanding specification decisions. Review the plan and checklist before implementation. Installation previews, transaction tests, source retries, download verification and menu changes remain with the later modules. Cleanup and migration require separate decisions.
+No outstanding specification decisions. Follow the review points in the checklist. Installation previews, transaction tests, source retries, download verification and menu changes remain with the later modules. Cleanup and migration require separate decisions.

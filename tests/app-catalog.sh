@@ -35,7 +35,7 @@ jq -e '
     and ($apps.foliate.alternatives | contains([{type:"dnf", package:"foliate"}]))
     and ($apps.joplin.alternatives | contains([{type:"dnf", package:"joplin"},
            {type:"file", root:"data-bin", path:"appimages/joplin.appimage"}]))
-    and all(.apps[] | (.preferred, .alternatives[]); .repo != "taw/joplin")
+    and all(.apps[] | (.preferred, .fallbacks[]?, .alternatives[]); .repo != "taw/joplin")
 ' apps.json >/dev/null || fail "Foliate or Joplin sources"
 
 reject 'document' 'empty'
@@ -87,6 +87,26 @@ reject 'path' '.apps[0].preferred.path = "/tmp/demo"' "$download"
 reject 'path' '.apps[0].preferred.path = "bin/../demo"' "$download"
 reject 'package' '.apps[0].preferred.format = "rpm"' "$download"
 reject 'repo' '.apps[0].preferred.repo = "owner/../../other"'
+
+# Fallbacks are installable sources. Alternatives only identify existing copies.
+jq '.apps[0].fallbacks = []' <<<"$sample" | validate
+variants=$(jq -c '.apps[0] |= (.fallbacks = [{type:"cargo", package:"demo"}, .preferred]
+    | .preferred = {type:"dnf", package:"demo"})' <<<"$download")
+validate <<<"$variants"
+reject 'fallbacks must be an array' '.apps[0].fallbacks = null'
+reject 'fallbacks must be an array' '.apps[0].fallbacks = false'
+reject 'fallbacks must be an array' '.apps[0].fallbacks = {}'
+reject 'apps[0]: fallbacks[1]: invalid sha256' '.apps[0].fallbacks[1].sha256 = "bad"' "$variants"
+reject 'fallbacks[0]: file' '.apps[0].fallbacks = [{type:"file", root:"opt", path:"demo"}]'
+reject 'detection-only' '.apps[0] |= (.default = false
+    | .preferred = {type:"file", root:"home", path:"demo"})' "$variants"
+reject 'duplicate source' '.apps[0].fallbacks = [.apps[0].preferred]'
+reject 'duplicate source' '.apps[0].fallbacks += [.apps[0].fallbacks[0]]' "$variants"
+reject 'duplicate source' '.apps[0].fallbacks[1] |=
+    (del(.root,.path) + {format:"rpm", package:"demo"})' "$variants"
+reject 'duplicate source' '.apps += [{id:"other", name:"Other", default:false,
+    preferred:{type:"dnf", package:"other"},
+    alternatives:[{type:"file", root:"home", path:".local/bin/demo"}]}]' "$variants"
 
 # Compare complete identities rather than relying on a package count.
 check_defaults() {

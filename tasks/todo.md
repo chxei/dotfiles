@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Awaiting plan review · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Implementation in progress · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -8,10 +8,10 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 
 **Dependencies** — None. **Scope** — S. **Files** — `scripts/validate-apps.jq`, `tests/app-catalog.sh`.
 
-- [ ] Accept an omitted, empty or ordered `fallbacks` array. Keep the existing meaning of `alternatives` and preserve source order.
-- [ ] Reuse source validation and reject duplicate targets across all roles and apps, including an RPM or file also named by a download.
-- [ ] Reject malformed arrays, invalid sources, file fallbacks and nonempty fallbacks on detection-only apps. Identify the offending record.
-- [ ] **Verify** with `bash tests/app-catalog.sh` using unchanged V1 data, two ordered fallback choices, malformed downloads and cross-role collisions.
+- [x] Accept an omitted, empty or ordered `fallbacks` array. Keep the existing meaning of `alternatives` and preserve source order.
+- [x] Reuse source validation and reject duplicate targets across all roles and apps, including an RPM or file also named by a download.
+- [x] Reject malformed arrays, invalid sources, file fallbacks and nonempty fallbacks on detection-only apps. Identify the offending record.
+- [x] **Verify** with `bash tests/app-catalog.sh` using unchanged V1 data, two ordered fallback choices, malformed downloads and cross-role collisions.
 
 ## Task 2. Replace the Czkawka default with Krokiet
 
