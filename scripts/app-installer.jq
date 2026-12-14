@@ -24,8 +24,8 @@ def prerequisites:
   if .type == "dnf" then ($dnf_tools | split(" "))
   elif .type == "download" then
     ($download_tools | split(" ")) +
-      (if .format == "archive" then ["python3"]
-       elif .format == "rpm" then ["rpm","dnf5"] else [] end)
+      (if .format == "rpm" then ($dnf_tools | split(" ")) + ["rpmkeys"]
+       else ($publish_tools | split(" ")) + (if .format == "archive" then ["python3"] else [] end) end)
   else [.type] end;
 
 def plan:
@@ -74,6 +74,8 @@ def decision($app):
        .findings - ["different-source"] != [] or
        any(.copies[]; .match == "unverified" or .problems != [])) as $review
       | {found:true, review:$review, copy:(if $review then null else .copies[0] end),
+         rpm:(if (.copies | length) == 1 and .copies[0].source.type == "dnf"
+              then .copies[0].source else null end),
          text:([(if $apply then empty else "skip" end), (if $review then "review" else empty end),
           "found \([.copies[] | copy_label] | join(", "))",
           (.findings[] | if . == "legacy" then "legacy (migration review)" else . end)]

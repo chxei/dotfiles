@@ -66,21 +66,23 @@ audit() {
     check_catalog
 }
 
-download_tools=(curl sha256sum realpath mktemp chmod ln rm rmdir)
+download_tools=(curl sha256sum realpath mktemp rm rmdir)
+publish_tools=(chmod ln)
 dnf_tools=(dnf5 sudo python3 rpm)
 decisions() {
     local apps=$1 mode=$2
     shift 2
     printf '%s\n' "$report" |
         jq -crs --argjson selected "$apps" --argjson apply "$mode" \
-            --arg download_tools "${download_tools[*]}" --arg dnf_tools "${dnf_tools[*]}" \
+            --arg download_tools "${download_tools[*]}" --arg publish_tools "${publish_tools[*]}" \
+            --arg dnf_tools "${dnf_tools[*]}" \
             -f scripts/app-installer.jq --args "$@"
 }
 
 if (( ! apply )); then
     audit
     available=()
-    for tool in flatpak cargo go npm pipx "${dnf_tools[@]}" "${download_tools[@]}"; do
+    for tool in flatpak cargo go npm pipx rpmkeys "${dnf_tools[@]}" "${download_tools[@]}" "${publish_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
     decisions "$selected" false "${available[@]}"
@@ -263,32 +265,40 @@ verify_download() {
     ' <<<"$evidence" >/dev/null
 }
 
-install_download() {
-    local source=$1 info format repository asset root path parent target method
-    local data=/run/media/chxei/data dir_fd pinned stage digest reason payload
-    local tool stage_name stage_fd outcome=blocked
-    local -a tools=("${download_tools[@]}")
-    info=$(jq -r '[.format,.repository,.asset,.root,.path] | @tsv' <<<"$source") || fatal 'invalid download'
-    IFS=$'\t' read -r format repository asset root path <<<"$info"
-    case $format in
-        binary|appimage) ;;
-        archive) tools+=(python3) ;;
-        *) printf '%s · blocked · %s download unavailable\n' "$label" "$format"; return 1 ;;
-    esac
-    for tool in "${tools[@]}"; do
+require_tools() {
+    local tool
+    for tool in "$@"; do
         if ! command -v "$tool" >/dev/null; then
             printf '%s · blocked · missing %s\n' "$label" "$tool"
             return 1
         fi
     done
+}
+
+install_download() {
+    local source=$1 info format repository asset root path parent target method
+    local data=/run/media/chxei/data dir_fd pinned stage digest reason payload
+    local stage_name stage_fd outcome=blocked
+    local -a tools=("${download_tools[@]}")
+    info=$(jq -r '[.format,.repository,.asset,.root // "rpm",.path // .package] | @tsv' <<<"$source") || fatal 'invalid download'
+    IFS=$'\t' read -r format repository asset root path <<<"$info"
+    case $format in
+        binary|appimage) tools+=("${publish_tools[@]}") ;;
+        archive) tools+=("${publish_tools[@]}" python3) ;;
+        rpm) tools+=("${dnf_tools[@]}" rpmkeys) ;;
+        *) printf '%s · blocked · %s download unavailable\n' "$label" "$format"; return 1 ;;
+    esac
+    require_tools "${tools[@]}" || return 1
     case $root in
         home) target=$HOME/$path ;;
         opt) target=/opt/$path ;;
         data-bin) target=$data/bin/$path ;;
+        rpm) target="RPM $path" ;;
         *) fatal 'invalid download root' ;;
     esac
     parent=${target%/*}
-    if ! safe_parent || [[ -e $target || -L $target ]] || ! exec {dir_fd}<"$parent"; then
+    if [[ $format == rpm ]]; then parent=$HOME; fi
+    if ! safe_parent || [[ $format != rpm && ( -e $target || -L $target ) ]] || ! exec {dir_fd}<"$parent"; then
         printf '%s · blocked · unsafe or unavailable target %s\n' "$label" "$target"
         return 1
     fi
@@ -312,9 +322,19 @@ install_download() {
     trap discard_stage EXIT
     printf '  Attempt · %s → %s\n' "$method" "$target"
     payload=$stage/asset
-    if fetch_asset && publish_payload; then outcome=review; fi
-    check_app
-    if [[ $outcome == review ]] && verify_download; then outcome=installed; fi
+    if ! fetch_asset; then
+        check_app
+    elif [[ $format == rpm ]]; then
+        check_app
+        reason='installation evidence changed during staging'
+        if jq -e '.missing == true' <<<"$evidence" >/dev/null; then
+            run_dnf "$source" "$payload" "$digest"
+        fi
+    else
+        if publish_payload; then outcome=review; fi
+        check_app
+        if [[ $outcome == review ]] && verify_download; then outcome=installed; fi
+    fi
     discard_stage || fatal 'cannot remove private staging files'
     trap - EXIT
     exec {stage_fd}<&- {dir_fd}<&-
@@ -329,19 +349,25 @@ install_download() {
 }
 
 install_dnf() {
-    local source=$1 package method tool pid input output build repo actual status=0 approved=0
-    for tool in "${dnf_tools[@]}"; do
-        if ! command -v "$tool" >/dev/null; then
-            printf '%s · blocked · missing %s\n' "$label" "$tool"
-            return 1
-        fi
-    done
-    package=$(jq -r '.package' <<<"$source") || fatal 'invalid package'
-    method="dnf $package"
-    check_catalog
+    local method outcome=blocked reason
+    require_tools "${dnf_tools[@]}" || return 1
+    method=$(jq -r '"dnf " + .package' <<<"$1") || fatal 'invalid package'
     attempting=1
     printf '  Attempt · %s\n' "$method"
-    coproc DNF { LC_ALL=C exec python3 -ISB scripts/dnf-transaction.py "$source"; }
+    run_dnf "$1"
+    attempting=0
+    printf '%s · %s · %s · %s\n' "$label" "$outcome" "$reason" "$observation"
+    [[ $outcome == installed ]]
+}
+
+# Both repository installs and staged RPMs must pass the same confirmation
+# and installed-build checks. The caller owns staging and final reporting.
+run_dnf() {
+    local package pid input output build repo actual status=0 approved=0
+    package=$(jq -r '.package' <<<"$1") || fatal 'invalid package'
+    check_catalog
+    (( ! cancelled )) || fatal 'cancelled'
+    coproc DNF { LC_ALL=C exec python3 -ISB scripts/dnf-transaction.py "$@"; }
     pid=$DNF_PID input=${DNF[1]} output=${DNF[0]}
     if IFS=$'\t' read -r build repo <&"$output"; then
         check_app
@@ -354,19 +380,18 @@ install_dnf() {
     wait "$pid" || status=$?
     check_app
     (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
-    attempting=0
+    reason="dnf $package"
     if (( ! approved )); then
-        printf '%s · blocked · %s · %s\n' "$label" "$method" "$observation"
-        return 1
+        return
     fi
+    outcome=review
+    reason="dnf $package exited $status · installation could not be verified"
     if (( status == 0 )) && actual=$(rpm -q --qf '%{NEVRA}\n' -- "$package") &&
         [[ $actual == "$build" ]] && jq -e --arg package "$package" --arg repo "$repo" '
-            .copy.source == {type:"dnf",$package,$repo}' <<<"$evidence" >/dev/null; then
-        printf '%s · installed · %s · %s\n' "$label" "$build" "$observation"
-        return 0
+            .rpm == {type:"dnf",$package,$repo}' <<<"$evidence" >/dev/null; then
+        reason="Verified RPM build $build ($repo)"
+        if jq -e '.review == false' <<<"$evidence" >/dev/null; then outcome=installed; fi
     fi
-    printf '%s · review · %s exited %d · %s\n' "$label" "$method" "$status" "$observation"
-    return 1
 }
 
 apply_app() {

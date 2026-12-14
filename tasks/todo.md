@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-DNF transactions in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+DNF and local RPMs ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -123,14 +123,23 @@ On this workstation the effective configuration matched both Fedora channels, bo
 
 ## Task 10. Install a verified local RPM
 
-**Dependencies** — 6, 8. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 6, 8. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `scripts/dnf-transaction.py`, `tests/app-installer.sh`.
 
-- [ ] Reuse verified release retrieval. Require an exact RPM name, compatible architecture and trusted signature before passing the verified local file to DNF. Re-audit before committing. Keep Fedora and Updates as the only dependency sources.
-- [ ] **Verify** a matching installed build against the artifact. Reject a wrong name, architecture, signature, installed build, extra repository or a newly appeared copy. Retain audit uncertainty about download origin.
+- [x] Reuse verified release retrieval. Require an exact RPM name, compatible architecture and trusted signature before passing the verified local file to DNF. Re-audit before committing. Keep Fedora and Updates as the only dependency sources.
+- [x] **Verify** a matching installed build against the artifact. Reject a wrong name, architecture, signature, installed build, extra repository or a newly appeared copy. Retain audit uncertainty about download origin.
 
 ### Review after Tasks 8–10
 
-- [ ] Inspect target and dependency sources separately. Demonstrate that no action can enable a disabled source, accept an untrusted key, remove a package or bypass verification.
+- [x] Inspect target and dependency sources separately. Demonstrate that no action can enable a disabled source, accept an untrusted key, remove a package or bypass verification.
+- [ ] Review the DNF and local RPM results with the user before starting Flatpak.
+
+**Current behavior.** DNF5 receives one exact package request or a verified local RPM. The [transaction helper](../scripts/dnf-transaction.py) checks the effective sources, then parses the pending C-locale plan before the installer can answer its confirmation prompt. Unrecognized output or actions block confirmation. No DNF failure authorizes a fallback.
+
+**Local RPMs.** The helper copies the staged asset into a sealed Linux memory file, checks its SHA-256 again and requires `rpmkeys` to verify both signature and digests. RPM and DNF5 read the sealed bytes through the helper's open descriptor. The target must be the exact `x86_64` or `noarch` build from `@commandline`. Dependencies may only come from Fedora and Updates. A preferred download keeps the audit's unverified origin and requires review. The current catalog has no RPM downloads, so these cases use synthetic entries.
+
+**Verification.** All three offline suites, syntax checks and whitespace checks passed. The read-only workstation preview exited 0 with eight proposals and 21 skips. Changed bytes and symlink replacement before sealing blocked the request. Changing staging after sealing left the verified bytes intact. An unexpected build or origin, a partial write or a competing copy stopped the sequence. The verified fallback ran only after a clean build failure and fresh absence. A rerun skipped the existing copy.
+
+Real `rpmkeys` rejected an unsigned test package. In a disposable install root, DNF5 read the sealed local file with a matching digest and showed the expected build and origin. The transaction was declined. Successful signature checks, elevation and completed transactions were simulated. The workstation's live installation path remains untested.
 
 ## Task 11. Install exact Flatpak apps
 

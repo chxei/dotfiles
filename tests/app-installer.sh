@@ -177,7 +177,25 @@ cat >bin/rpm <<'SH'
 #!/bin/bash
 echo "$0 $*" >>"$HOME/calls"
 if [[ $1 == -qa && $2 == --qf ]]; then
+    if [[ -e $HOME/change-stage ]]; then
+        for payload in "$HOME"/.app-installer.*/asset; do
+            if [[ -f $payload && ! -L $payload ]]; then
+                case $(<"$HOME/transaction") in
+                    tamper) echo changed >"$payload" ;;
+                    redirect) mv "$payload" "$HOME/saved"; ln -s "$HOME/saved" "$payload" ;;
+                esac
+            fi
+        done
+    fi
     cat "$HOME/../rpms"
+elif [[ $1 == -qp && $2 == --qf && $3 == '%{NAME}\t%{ARCH}\t%{NEVRA}\n' && $4 == -- ]]; then
+    [[ $5 == "$(<"$HOME/sealed")" && $(<"$5") == "verified RPM" ]] || exit 1
+    case $(<"$HOME/transaction") in
+        name) printf 'substitute\tx86_64\tsubstitute-1-2.x86_64\n' ;;
+        arch) printf 'Example\taarch64\tExample-1-2.aarch64\n' ;;
+        plan-mismatch) printf 'Example\tx86_64\tExample-2-2.x86_64\n' ;;
+        *) printf 'Example\tx86_64\tExample-1-2.x86_64\n' ;;
+    esac
 elif [[ $1 == -q && $2 == --qf && $3 == '%{NEVRA}\n' && $4 == -- ]]; then
     while IFS=$'\t' read -r package build; do
         if [[ $package == "$5" ]]; then echo "$build"; fi
@@ -586,6 +604,7 @@ if [[ $name == asset ]]; then
         partial) printf 206; exit 0 ;;
         cancel) kill -TERM "$(<"$HOME/pid")" ;;
         appeared) cp "$work/bin/forbidden" "$HOME/another" ;;
+        rpm-appeared) printf 'Example\tExample-1-2.x86_64\n' >>"$work/rpms" ;;
         moved) mv "$HOME/tools" "$HOME/moved"; ln -s elsewhere "$HOME/tools" ;;
         symlink) ln -s elsewhere "$HOME/tools/demo.AppImage" ;;
         unmount) : >"$HOME/unmounted" ;;
@@ -854,6 +873,14 @@ if [[ $repo == auto ]]; then
     done
 fi
 mode=$(<"$HOME/transaction")
+if [[ $package == file://* ]]; then
+    file=$(<"$HOME/sealed")
+    sha=$(sha256sum <"$file")
+    [[ $package == "file://$file?${sha%% *}.rpm" && $(<"$file") == 'verified RPM' ]] ||
+        { echo 'wrong RPM' >>"$HOME/unsafe"; exit 2; }
+    package=Example
+    repo=@commandline
+fi
 dependency=updates
 case $mode in
     substitute) package=provider ;;
@@ -863,6 +890,9 @@ case $mode in
     cross-family) dependency=rpmfusion-nonfree ;;
     same-family) dependency=rpmfusion-free ;;
     appeared) printf 'ShellCheck\tShellCheck-1-2.x86_64\n' >>"$HOME/../rpms" ;;
+    rpm-race) printf 'Example\tExample-1-2.x86_64\n' >>"$HOME/../rpms" ;;
+    fedora-target) repo=fedora ;;
+    local-dependency) dependency=@commandline ;;
     changed) : >"$HOME/config" ;;
     cancel) kill -TERM "$(<"$HOME/pid")" ;;
     key) printf 'Import key? [y/N]: '; read -r reply && echo key >>"$HOME/unsafe"; exit 1 ;;
@@ -888,6 +918,7 @@ build=$package-1-2.x86_64
 if [[ $mode == wrong-build ]]; then build=$package-2-2.x86_64; fi
 printf '%s\t%s\n' "$package" "$build" >>"$HOME/../rpms"
 printf '"%s" = {from_repo = "%s"}\n' "$build" "$repo" >>"$HOME/../origins"
+if [[ $mode == partial ]]; then exit 1; fi
 SH
 chmod +x bin/dnf5 bin/sudo
 repo_config() {
@@ -1036,4 +1067,95 @@ jq '.apps |= [.[0]] | .apps[0].preferred.repo="someone/project"' "$catalog" >upd
 mv updated "$catalog"
 apply_check 1 '' --defaults
 ! grep -Eq '^(config|resolve|commit)' home/calls && grep -q 'blocked' out || fail 'unapproved COPR'
+
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"sample","name":"Sample","default":true,"alternatives":[],
+  "preferred":{"type":"download","provider":"github","format":"rpm",
+     "repository":"test/other","asset":"example.rpm","package":"Example"},
+  "fallbacks":[{"type":"cargo","package":"second"}]}]}
+JSON
+echo test/other >repository
+echo 'verified RPM' >asset
+release_fixture example.rpm
+reset_rpms
+preview 1 '' --defaults
+grep -q 'blocked · missing rpmkeys' out || fail 'missing RPM verifier'
+apply_check 1 '' --defaults
+! grep -Eq '^(fetch|resolve|cargo)' home/calls || fail 'missing RPM verifier triggered a transaction'
+cat >bin/rpmkeys <<'SH'
+#!/bin/bash
+set -eu
+echo "signature $*" >>"$HOME/calls"
+[[ $# == 5 && $1 == --define && $2 == '_pkgverify_level all' && $3 == --checksig &&
+    $4 == -- && $5 =~ ^/proc/[0-9]+/fd/[0-9]+$ && $(<"$5") == 'verified RPM' ]] ||
+    { echo "$*" >>"$HOME/unsafe"; exit 2; }
+echo "$5" >"$HOME/sealed"
+if { echo tampered >>"$5"; } 2>/dev/null; then echo 'mutable RPM' >>"$HOME/unsafe"; exit 2; fi
+case $(<"$HOME/transaction") in
+    bad-signature) echo "$5: digests SIGNATURES NOT OK"; exit 1 ;;
+    replaced) echo changed >"$HOME"/.app-installer.*/asset ;;
+esac
+echo "$5: digests signatures OK"
+SH
+chmod +x bin/rpmkeys
+preview 0 '' --defaults
+grep -q 'GitHub rpm.*example.rpm.*Example.*fedora or updates' out &&
+    ! grep -Eq '^(signature|fetch|resolve|config)' home/calls || fail 'RPM preview'
+echo corrupt >asset
+apply_check 1 '' --defaults
+! grep -Eq '^(signature|resolve|cargo)' home/calls || fail 'unverified RPM reached tools'
+echo 'verified RPM' >asset
+echo rpm-appeared >http-mode
+apply_check 1 '' --defaults
+! grep -Eq '^(resolve|cargo)' home/calls || fail 'RPM appeared during download'
+echo normal >http-mode
+: >home/change-stage
+for mode in tamper redirect; do
+    reset_rpms
+    echo "$mode" >home/transaction
+    apply_check 1 '' --defaults
+    grep -q 'SHA-256 verified' out && ! grep -Eq '^(signature|resolve|cargo)' home/calls ||
+        fail "accepted changed staging file before sealing: $mode"
+    no_stage
+done
+mv home/change-stage saved-change-stage
+for mode in name arch bad-signature plan-mismatch dependency local-dependency fedora-target rpm-race; do
+    reset_rpms
+    echo "$mode" >home/transaction
+    apply_check 1 '' --defaults
+    [[ $(grep -c '^signature' home/calls) == 1 ]] && ! grep -Eq '^(commit|cargo)' home/calls ||
+        fail "unsafe local RPM transaction for $mode"
+    case $mode in
+        name|arch|bad-signature) ! grep -q '^resolve' home/calls || fail "DNF received $mode RPM" ;;
+        *) [[ $(grep -c '^resolve' home/calls) == 1 ]] || fail "unexpected attempts for $mode" ;;
+    esac
+    no_stage
+done
+for mode in wrong-build wrong-origin partial replaced; do
+    reset_rpms
+    echo "$mode" >home/transaction
+    apply_check 1 '' --defaults
+    [[ $(grep '^commit' home/calls) == 'commit Example' && $(grep -c '^fetch' home/calls) == 2 ]] &&
+        grep -q 'Sample .*review' out && ! grep -q '^cargo' home/calls || fail "local RPM result for $mode"
+    if [[ $mode == replaced ]]; then
+        grep -q 'Verified RPM.*Example-1-2.x86_64' out && grep -q 'download origin unverified' out ||
+            fail 'missing artifact or audit evidence'
+    else
+        ! grep -q 'Verified RPM' out || fail "reported success for $mode"
+    fi
+    no_stage
+done
+local_request="$dnf_request --repo=fedora,updates $options --setopt=localpkg_gpgcheck=1 install --no-allow-downgrade --"
+[[ $(grep '^resolve' home/calls) == "$local_request file://$(<home/sealed)?"*.rpm ]] ||
+    fail 'local RPM dependency or signature policy'
+apply_check 1 '' --defaults
+! grep -Eq '^(fetch|signature|resolve|cargo)' home/calls && grep -q 'skip.*unverified' out || fail 'RPM rerun'
+reset_rpms
+jq '.apps[0] |= (.fallbacks=[.preferred] | .preferred={type:"cargo",package:"first"})' "$catalog" >updated
+mv updated "$catalog"
+echo build >home/cargo-mode
+apply_check 0 '' --defaults
+[[ $(grep -E '^(cargo|fetch|commit)' home/calls) == $'cargo first\nfetch latest\nfetch asset\ncommit Example' ]] &&
+    grep -q 'installed.*Example.*@commandline.*different-source' out || fail 'approved local RPM fallback'
+no_stage
 echo 'Installer checks passed'

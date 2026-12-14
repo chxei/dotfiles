@@ -1,6 +1,6 @@
 # Fedora application installer implementation plan
 
-DNF transactions in progress · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
+DNF and local RPMs ready for review · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
 
 ## User flow
 

@@ -1,8 +1,13 @@
 """Check the selected DNF5 transaction before answering its only confirmation."""
 
+import fcntl
+import hashlib
 import json
+import os
 import re
 import select
+import shutil
+import stat
 import subprocess
 import sys
 
@@ -74,24 +79,53 @@ def check_plan(output, package, targets, repos):
         fields = row.split()
         require(len(fields) == 6, "unexpected DNF action")
         name, arch, evr, repo, _, _ = fields
-        require(repo in repos and arch in ("x86_64", "noarch", "i686") and
+        require(arch in ("x86_64", "noarch", "i686") and
                 re.fullmatch(r"[0-9]+:[^\s-]+-[^\s-]+", evr),
-                "unknown package source or version")
+                "unknown architecture or version")
         if not dependency:
             require(build is None and name == package and repo in targets, "unexpected RPM target")
             build = (f"{name}-{evr.removeprefix('0:')}.{arch}", repo)
         else:
-            require(name != package, "ambiguous RPM target")
+            require(name != package and repo in repos, "unexpected dependency or origin")
         count += 1
     require(build and re.fullmatch(fr"Installing: {count} packages?", rows[-1]),
             "unexpected DNF transaction summary")
     return build
 
 
-def transaction(source):
+def local_rpm(source, payload, digest):
+    # sudo closes inherited descriptors. Keep an immutable copy open in this
+    # process so RPM and DNF read the very same bytes, even if staging changes.
+    with os.fdopen(os.memfd_create("app-installer", os.MFD_ALLOW_SEALING), "w+b") as sealed:
+        fd = os.open(payload, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as asset:
+            require(stat.S_ISREG(os.fstat(fd).st_mode), "invalid staged RPM")
+            shutil.copyfileobj(asset, sealed)
+        sealed.flush()
+        fcntl.fcntl(sealed, fcntl.F_ADD_SEALS, fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW |
+                    fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+        sealed.seek(0)
+        require(hashlib.file_digest(sealed, "sha256").hexdigest() == digest, "staged RPM changed")
+        path = f"/proc/{os.getpid()}/fd/{sealed.fileno()}"
+        subprocess.run(["rpmkeys", "--define", "_pkgverify_level all", "--checksig", "--", path],
+                       check=True, stdout=subprocess.DEVNULL)
+        fields = subprocess.check_output(
+            ["rpm", "-qp", "--qf", r"%{NAME}\t%{ARCH}\t%{NEVRA}\n", "--", path], text=True
+        ).rstrip("\n").split("\t")
+        require(len(fields) == 3 and fields[0] == source["package"] and
+                fields[1] in ("x86_64", "noarch") and fields[2].endswith("." + fields[1]),
+                "unexpected RPM name or architecture")
+        # DNF5 recognizes local file URLs by their .rpm suffix. The query
+        # binds its cache name to the digest without altering the proc path.
+        transaction(source, f"file://{path}?{digest}.rpm", fields[2])
+
+
+def transaction(source, local_url=None, artifact=None):
     package = source["package"]
     repo = source.get("repo", "fedora")
-    if repo == "fedora":
+    if local_url:
+        targets = ("@commandline",)
+    elif repo == "fedora":
         targets = FEDORA
     elif repo in ("rpmfusion-free", "rpmfusion-nonfree"):
         targets = (repo, repo + "-updates")
@@ -100,7 +134,7 @@ def transaction(source):
     else:
         # No COPR project has an approved project-to-repository mapping.
         raise ValueError(f"unapproved repository {repo}")
-    repos = FEDORA if targets == FEDORA else FEDORA + targets
+    repos = FEDORA if local_url or targets == FEDORA else FEDORA + targets
     check_repos(repos)
     command = [
         "sudo", "LC_ALL=C", "DNF5_FORCE_INTERACTIVE=1", "DNF5_FORCE_COLUMNS=512",
@@ -108,15 +142,17 @@ def transaction(source):
         "--setopt=color=never", "--setopt=assumeyes=0", "--setopt=defaultyes=0",
         "--setopt=tsflags=", "--setopt=*.gpgkey=", "--setopt=*.auto_import_local_keys=0",
         "--setopt=*.pkg_gpgcheck=1", "--setopt=*.sslverify=1", "--setopt=*.skip_if_unavailable=0",
-        "install", "--no-allow-downgrade",
     ]
-    if targets != repos:
+    if local_url:
+        command.append("--setopt=localpkg_gpgcheck=1")
+    command.extend(["install", "--no-allow-downgrade"])
+    if not local_url and targets != repos:
         command.append("--from-repo=" + ",".join(targets))
-    command.extend(["--", package])
-    confirm(command, package, targets, repos)
+    command.extend(["--", local_url or package])
+    confirm(command, package, targets, repos, artifact)
 
 
-def confirm(command, package, targets, repos):
+def confirm(command, package, targets, repos, artifact):
     # Inspect the pending operation itself. Never solve once for display
     # and run a second, potentially different transaction with assumeyes.
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -137,6 +173,7 @@ def confirm(command, package, targets, repos):
             require(pending.endswith(prompt), "DNF did not request transaction confirmation")
             table = pending[:-len(prompt)].removesuffix(b"\x1b[?25h").decode()
             build, repo = check_plan(table, package, targets, repos)
+            require(artifact is None or build == artifact, "DNF did not select the verified RPM build")
             check_repos(repos)
             print(build, repo, sep="\t", flush=True)
             # Bash checks the catalog and re-audits before authorizing this build.
@@ -150,6 +187,16 @@ def confirm(command, package, targets, repos):
 
 if __name__ == "__main__":
     try:
-        transaction(json.loads(sys.argv[1]))
-    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        source = json.loads(sys.argv[1])
+        if source["type"] == "download":
+            require(source["format"] == "rpm" and len(sys.argv) == 4, "missing local RPM")
+            local_rpm(source, sys.argv[2], sys.argv[3])
+        else:
+            require(source["type"] == "dnf" and len(sys.argv) == 2, "invalid DNF request")
+            transaction(source)
+    except subprocess.CalledProcessError as error:
+        if error.returncode < 0 or error.returncode >= 128:
+            sys.exit(130)
+        sys.exit(f"app-installer: {error.cmd[0]} verification failed")
+    except (OSError, ValueError) as error:
         sys.exit(f"app-installer: {error}")
