@@ -148,9 +148,9 @@ managed_file() {
         inspect_file "$path"
         [[ $identity || $problem || $error ]] || problem='missing executable'
     fi
-    jq -n --arg package "$package" --arg path "$path" --arg identity "$identity" \
+    jq -n --arg package "$package" --arg path "$path" --arg identity "$identity" --arg venv "${3:-}" \
         --arg problem "$problem" --arg error "$error" \
-        '{$package,$path,$identity,$problem,$error}'
+        '{$package,$path,$identity,$problem,$error,$venv}'
 }
 
 confirmed_missing() {
@@ -189,6 +189,52 @@ collect_npm() {
             managed_file "$package" "${bin:+$dir/${bin#./}}" || return 2
         done <<<"$bins"
     done | jq -s '{npm:.}'
+}
+
+# pipx list creates logs and can initialize directories. Read the environment
+# records instead, including suffixed installations of the same distribution.
+collect_pipx() {
+    local root=${PIPX_HOME:-} dir metadata records package bin
+    if [[ ! $root ]]; then
+        if [[ ${HOME:-} == /* && -d $HOME/.local/pipx ]]; then
+            root=$HOME/.local/pipx
+        else
+            root=${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}
+            root=${root:+$root/pipx}
+        fi
+    fi
+    if [[ $root == /* ]] && confirmed_missing "$root"; then
+        echo '{"pipx":[]}'
+        return
+    fi
+    if [[ $root != /* || ! -d $root/venvs || ! -r $root/venvs || ! -x $root/venvs ]]; then
+        echo '{"pipx":null}'
+        return
+    fi
+    for dir in "$root"/venvs/*; do
+        [[ -d $dir || -L $dir ]] || continue
+        metadata=$dir/pipx_metadata.json
+        if [[ ! -f $metadata ]] || ! records=$(jq -sr --argjson catalog "$catalog" '
+            def normalized: ascii_downcase | gsub("[-_.]+"; "-");
+            if length != 1 then error("invalid metadata") end
+            | .[0].main_package
+            | if (.package | test("\\A[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\\z") | not)
+              then error("invalid distribution") end
+            | (.package | normalized) as $name
+            | ($catalog.apps[] | (.preferred, .fallbacks[]?, .alternatives[])
+               | select(.type=="pipx" and (.package | normalized) == $name) | .package) as $package
+            | .apps
+            | if type != "array" or any(.[]; test("\\A[A-Za-z0-9_][A-Za-z0-9_.+-]*\\z") | not)
+              then error("invalid executables") end
+            | (if length == 0 then "" else .[] end) | [$package, .] | @tsv' "$metadata" 2>/dev/null); then
+            echo '{"error":"invalid or unreadable pipx metadata"}'
+            continue
+        fi
+        while IFS=$'\t' read -r package bin; do
+            [[ $package ]] || continue
+            managed_file "$package" "${bin:+$dir/bin/$bin}" "$dir" || return 2
+        done <<<"$records"
+    done | jq -s '{pipx:.}'
 }
 
 # Cargo records the names it installed, which can differ from the crate name.
@@ -234,6 +280,9 @@ collect() {
     fi
     if [[ " $types " == *" npm "* ]]; then
         collect_npm || return 2
+    fi
+    if [[ " $types " == *" pipx "* ]]; then
+        collect_pipx || return 2
     fi
     if [[ " $types " == *" flatpak "* ]]; then
         probe system flatpak list --app --system --columns=application,origin || return 2

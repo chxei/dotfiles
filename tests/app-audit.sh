@@ -518,4 +518,60 @@ audit 1 --json
 expect 'all(.apps[]; .status=="unknown")'
 NPM_EXIT=0
 
+# Read pipx metadata directly. Running pipx itself can create logs or directories.
+unset PIPX_HOME XDG_DATA_HOME
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"python-tool","name":"Demo tool","default":false,
+   "preferred":{"type":"pipx","package":"Demo_Tool"},
+   "alternatives":[{"type":"file","root":"home","path":".local/bin/demo"}]},
+  {"id":"node-tool","name":"Node tool","default":false,
+   "preferred":{"type":"npm","package":"demo-tool"},"alternatives":[]}
+]}
+JSON
+audit 0 --json
+expect 'all(.apps[]; .status=="missing")'
+venvs=$HOME/.local/share/pipx/venvs
+env_dir=$venvs/demo-tool
+mkdir -p "$env_dir/bin"
+metadata=$env_dir/pipx_metadata.json
+echo '{"main_package":{"package":"demo-tool-extra","apps":["demo"]}}' >"$metadata"
+audit 0 --json
+expect 'all(.apps[]; .status=="missing")'
+echo '{"main_package":{"package":"demo..-tool","apps":["demo","helper"]}}' >"$metadata"
+printf '#!%s/bin/python\n' "$env_dir" >"$env_dir/bin/demo"
+chmod +x "$env_dir/bin/demo"
+cp data/bin/mornye "$env_dir/bin/helper"
+ln -s "$env_dir/bin/demo" "$HOME/.local/bin/demo"
+audit 0 --json
+expect '.apps[0] | .status=="found" and .findings==["broken"] and (.copies|length)==1
+    and .copies[0].source==.preferred and .copies[0].match=="preferred"
+    and (.copies[0].paths|length)==3 and (.copies[0].problems[0]|startswith("missing interpreter "))'
+expect '.apps[1].status=="missing"'
+cp data/bin/mornye "$env_dir/bin/python"
+audit 0 --json
+expect '.apps[0] | .findings==[] and (.copies|length)==1'
+cp -r "$env_dir" "$venvs/demo-tool-suffix"
+audit 0 --json
+expect '.apps[0] | .findings==["duplicate"] and (.copies|length)==2'
+for corrupt in 'bad' '{}' '{"main_package":{"package":"demo-tool","apps":["../run"]}}'; do
+    echo "$corrupt" >"$metadata"
+    audit 1 --json
+    expect '.apps[0].status=="found" and .apps[0].unchecked[0].source.type=="pipx"
+        and any(.apps[0].copies[]; .match=="preferred") and .apps[1].status=="missing"'
+done
+mv "$venvs/demo-tool-suffix" "$HOME/saved-env"
+mv "$HOME/.local/bin/demo" "$HOME/saved-link"
+audit 1 --json
+expect '.apps[0].status=="unknown"'
+export PIPX_HOME="$HOME/another home"
+mkdir -p "$PIPX_HOME/venvs"
+audit 0 --json
+expect '.apps[0].status=="missing"'
+chmod 000 "$PIPX_HOME/venvs"
+audit 1 --json
+chmod 700 "$PIPX_HOME/venvs"
+expect '.apps[0].status=="unknown"'
+[[ ! -e "$HOME/launched" ]] || fail 'executed a managed tool'
+
 echo 'Audit checks passed'

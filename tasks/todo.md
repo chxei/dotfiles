@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-File, download, Cargo and Go checks complete · Awaiting review before Task 9 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+All source checks implemented · Full inventory verification next · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -87,7 +87,7 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 ### Review after Tasks 7–8
 
 - [x] Run both suites and confirm no unknown source is silently counted as absent. Inspect the Joplin, Krokiet and Mornye rows.
-- [ ] Review duplicate and migration evidence with the user. Confirm that no probe launched an app or modified a file.
+- [x] Review duplicate and migration evidence with the user. Confirm that no probe launched an app or modified a file.
 
 On 14 December 2026 both suites and Bash syntax checks passed. The fixtures detected no app launches or changes to scripts, inventories or application files. Before the optional CLI cleanup, the live terminal and JSON reports agreed on all 69 rows from outside the checkout. They found 59 apps, confirmed 8 missing defaults and left Angular CLI and Codex CLI unknown. Both exited 1 because npm and pipx checks were pending.
 
@@ -101,9 +101,11 @@ After removing two optional CLI tools and one detection-only app, all 66 remaini
 
 **Dependencies** — 4, 7. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [ ] Check global npm packages by full scoped name and pipx environments by normalized distribution name. Preserve manager identity. Distinguish unavailable metadata from an empty inventory.
-- [ ] Count a managed tool and its linked launcher once. Report a missing interpreter without running the tool or attempting repair.
-- [ ] **Verify** scoped npm lookalikes, equivalent pipx separators, malformed metadata and pipx fixtures with broken Python paths.
+- [x] Check global npm packages by full scoped name and pipx environments by normalized distribution name. Preserve manager identity. Distinguish unavailable metadata from an empty inventory.
+- [x] Count a managed tool and its linked launcher once. Report a missing interpreter without running the tool or attempting repair.
+- [x] **Verify** scoped npm lookalikes, equivalent pipx separators, malformed metadata and pipx fixtures with broken Python paths.
+
+Both suites and Bash syntax checks passed on 14 December 2026. The live audit found Angular CLI and Codex CLI through their scoped npm manifests. Synthetic pipx environments covered multiple commands, linked launchers, separate installations of one distribution, invalid records, inaccessible directories and missing interpreters. The catalog tracks pipx itself through its Fedora package.
 
 ## Task 10. Verify the full audit offline
 

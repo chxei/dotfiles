@@ -99,11 +99,11 @@ def managed($list; $preferred):
   if $list == null then unchecked(.; "\(.type) inventory unavailable")
   else . as $expected
     | (if . == $preferred then "preferred" else "other" end) as $match
-    | ($list[] | select(.package == $expected.package)) as $file
+    | ($list[] | select(.package == null or .package == $expected.package)) as $file
     | (if $file.error != "" then unchecked(.; $file.error) else empty end),
       (if $file.path == null then empty
        elif $file.path == "" then copy(.; $match)
-       else executable($file; $match) end)
+       else executable($file; $match) end | .venv = $file.venv)
   end;
 
 # Prefer managed evidence when several paths point to one executable.
@@ -112,7 +112,7 @@ def combine_paths:
 
 def merge_copies:
   [.[] | select(.source.type == "dnf")] as $rpms
-  | group_by(.identity // .source)
+  | group_by(.identity // [.source,.venv])
   | map([.[] | .owner | select(. != "" and . != null)] as $owners
         | ($rpms | map(select(.source.package | IN($owners[]))) | first) as $rpm
         | combine_paths | del(.identity, .owner)
@@ -120,17 +120,17 @@ def merge_copies:
           elif $rpms != [] and ($owners | index("?")) then
             unchecked(.source; "RPM ownership unknown")
           else . end)
-  | group_by(.source)
-  | map(if .[0].reason or .[0].source.type == "go" then .[] else combine_paths end);
+  | group_by([.source,.venv])
+  | map((if .[0].reason or .[0].source.type == "go" then .[] else combine_paths end)
+        | del(.venv));
 
 def observe($inv; $preferred; $sources):
   . as $expected
   | (if .type == "flatpak" then flatpaks($inv; $preferred)
      elif .type == "dnf" or .format == "rpm" then rpms($inv.rpm; $preferred)
      elif .root then files($inv; $preferred)
-     elif .type | IN("cargo","npm") then managed($inv[.type]; $preferred)
      elif .type == "go" then go_tools($inv; $preferred; $sources)
-     else unchecked(.; "check not yet implemented") end)
+     else managed($inv[.type]; $preferred) end)
   | if .match and $expected.type == "download" and $expected == $preferred then
       (.match = "unverified"), unchecked($expected; "download origin unverified")
     else . end;
@@ -180,7 +180,7 @@ def terminal:
 .[0] as $catalog
 | (.[1:] | add // {}) as $raw
 | {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory),
-   rpm: ($raw | rpm_inventory), files: $raw.files, cargo: $raw.cargo, npm: $raw.npm} as $inv
+   rpm: ($raw | rpm_inventory), files: $raw.files, cargo: $raw.cargo, npm: $raw.npm, pipx: $raw.pipx} as $inv
 | {apps: ($catalog.apps | map(row($inv)))}
 | (if $mode == "json" then . else terminal end),
   (if any(.apps[]; .unchecked != []) then "" | halt_error(1) else empty end)
