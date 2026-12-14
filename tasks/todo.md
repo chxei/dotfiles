@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Draft for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Preview in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -8,9 +8,11 @@ Each task includes the [standard offline checks](plan.md#verification). The veri
 
 **Dependencies** — None. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
-- [ ] Validate the full catalog relative to the script. Select defaults in catalog order while ignoring stdin, or take one JSON array from stdin. Use the existing resolver, preserve first occurrence and validate every ID before any probe. Only `--defaults` and `--apply` are valid flags. Keep apply blocked until Task 3.
-- [ ] Preview a small selection through the real JSON audit. Show names, IDs, decisions, evidence and exact sources. Only a fully checked absence can produce a proposed install. Empty selections succeed without probing.
-- [ ] **Verify** from another directory with opt-ins, both Krokiet IDs, reordered or renamed records and empty defaults. Reject absent, malformed or multiple input documents, positional IDs in both modes, unknown options, missing tools and mixed selections containing invalid or detection-only IDs. Expect exit 2 with no probes.
+- [x] Validate the full catalog relative to the script. Select defaults in catalog order while ignoring stdin, or take one JSON array from stdin. Use the existing resolver, preserve first occurrence and validate every ID before any probe. Only `--defaults` and `--apply` are valid flags. Keep apply blocked until Task 3.
+- [x] Preview a small selection through the real JSON audit. Show names, IDs, decisions, evidence and exact sources. Only a fully checked absence can produce a proposed install. Empty selections succeed without probing.
+- [x] **Verify** from another directory with opt-ins, both Krokiet IDs, reordered or renamed records and empty defaults. Reject absent, malformed or multiple input documents, positional IDs in both modes, unknown options, missing tools and mixed selections containing invalid or detection-only IDs. Expect exit 2 with no probes.
+
+The catalog, audit and initial installer suites and both installer syntax checks passed. The isolated preview used the real audit against a renamed test catalog. Invalid input and empty selections made zero inventory calls. Installation remains disabled.
 
 ## Task 2. Replay the audit handoff
 
