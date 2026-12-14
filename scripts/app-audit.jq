@@ -67,15 +67,45 @@ def rpms($list; $preferred):
          copy($source; "preferred")
        else copy($source; "other") end);
 
+def files($inv):
+  $inv.files[.root + "/" + .path] as $file
+  | (if $file == null then unchecked(.; "file inventory unavailable")
+     elif $file.error != "" then unchecked(.; $file.error) else empty end),
+    (if $file and ($file.identity != "" or $file.problem != "") then
+       copy(.; "other")
+       | .paths = [$file.path]
+       | .owner = $file.owner
+       | .identity = ($file.identity | select(length > 0) // null)
+       | .problems = [$file.problem | select(length > 0)]
+     else empty end);
+
+# Prefer managed evidence when several paths point to one executable.
+def combine_paths:
+  .[0] + {paths: ([.[].paths[]] | unique), problems: ([.[].problems[]] | unique)};
+
+def merge_copies:
+  [.[] | select(.source.type == "dnf")] as $rpms
+  | group_by(.identity // .source)
+  | map([.[] | .owner | select(. != "" and . != null)] as $owners
+        | ($rpms | map(select(.source.package | IN($owners[]))) | first) as $rpm
+        | combine_paths | del(.identity, .owner)
+        | if $rpm then .source = $rpm.source | .match = $rpm.match
+          elif $rpms != [] and ($owners | index("?")) then
+            unchecked(.source; "RPM ownership unknown")
+          else . end)
+  | group_by(.source) | map(if .[0].reason then .[] else combine_paths end);
+
 def row($inv):
   .preferred as $preferred
   | [(.preferred, .fallbacks[]?, .alternatives[])
      | if .type == "flatpak" then flatpaks($inv; $preferred)
        elif .type == "dnf" then rpms($inv.rpm; $preferred)
+       elif .type == "file" then files($inv)
        else unchecked(.; "check not yet implemented") end] as $evidence
-  | ($evidence | map(select(has("match"))) | unique
+  | ($evidence | map(select(has("match"))) | merge_copies) as $merged
+  | ($merged | map(select(has("match")))
       | if $preferred.type == "file" then map(.match = "detection-only") else . end) as $copies
-  | ($evidence | map(select(has("reason"))) | unique) as $unchecked
+  | ($evidence + $merged | map(select(has("reason"))) | unique) as $unchecked
   | {id, name, default, preferred, copies: $copies, unchecked: $unchecked,
      status: (if $copies != [] then "found" elif $unchecked != [] then "unknown" else "missing" end),
      findings: [
@@ -98,7 +128,9 @@ def terminal:
     (["\(.name) (\(.id))", group_name, .status, .findings[]] | join(" · ")),
     "  Preferred  \(.preferred | source_label)",
     (.copies[] | "  Found      \(.source | source_label) [\(.match)]" +
-      (if .problems != [] then " \(.problems | join(", "))" else "" end)),
+      (if .problems != [] then " \(.problems | join(", "))" else "" end) +
+      (if (.paths | length) > 1 or (.paths != [] and .source.root == null)
+       then " \(.paths | join(", "))" else "" end)),
     (.unchecked[] | "  Unchecked  \(.source | source_label) — \(.reason)")),
   "",
   ([.apps[] | select(.status == "missing") | group_name] |
@@ -111,7 +143,7 @@ def terminal:
 .[0] as $catalog
 | (.[1:] | add // {}) as $raw
 | {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory),
-   rpm: ($raw | rpm_inventory)} as $inv
+   rpm: ($raw | rpm_inventory), files: $raw.files} as $inv
 | {apps: ($catalog.apps | map(row($inv)))}
 | (if $mode == "json" then . else terminal end),
   (if any(.apps[]; .unchecked != []) then "" | halt_error(1) else empty end)

@@ -64,7 +64,7 @@ The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite
 ### Review after Tasks 4–6
 
 - [x] Run both suites. Compare text and JSON for the same fixtures, including incomplete results. Confirm findings alone never cause a fatal exit.
-- [ ] Review the revised source matching with the user before adding file checks.
+- [x] Review the revised source matching with the user before adding file checks.
 
 On 14 December 2026 both suites and Bash syntax checks passed. The two live report formats ran from outside the checkout. Both exited 1 because the file, download and language manager checks remain pending. The audit found 38 apps, confirmed 7 missing defaults and left 24 unknown. Both formats reported one preferred `java-latest-openjdk-jmods` package from `updates`. The RPM check reads DNF5's local `nevras.toml` and treats unfamiliar or missing origin metadata as unverified when a repo is required.
 
@@ -72,7 +72,7 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 
 **Dependencies** — 4, 5. **Scope** — M. **Files** — `scripts/app-audit.sh`, `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [ ] Inspect only declared targets under `home`, `opt` and `data-bin`. Check the mount first. Distinguish a missing path, inaccessible parent, dangling link, non-executable file and missing absolute interpreter.
+- [x] Inspect only declared targets under `home`, `opt` and `data-bin`. Check the mount first. Distinguish a missing path, inaccessible parent, dangling link, non-executable file and missing absolute interpreter.
 - [ ] Handle archive, binary, AppImage and RPM targets without fetching anything. Merge hard links, symlinks and files owned by the same installation. Keep distinct files even if identical in content.
 - [ ] **Verify** both unmounted Joplin cases, a separate LosslessCut AppImage, two Mornye files with different permissions and an RPM owning the Zoom executable. Assert the expected combinations of findings.
 

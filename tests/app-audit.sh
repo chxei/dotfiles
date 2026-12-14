@@ -105,6 +105,13 @@ mv bin/disabled bin/flatpak
 cat >bin/rpm <<'SH'
 #!/bin/bash
 echo "$*" >>calls
+if [[ $1 == -qf && $2 == --qf && $3 == '%{NAME}\n' && $4 == -- ]]; then
+    case $OWNER in
+        none) echo "file $5 is not owned by any package"; exit 1 ;;
+        unknown) exit 1 ;;
+        *) echo "$OWNER"; exit 0 ;;
+    esac
+fi
 [[ $1 == -qa && $2 == --qf && $3 == '%{NAME}\t%{NEVRA}\n' ]] || exit 2
 printf '%s' "$RPMS"
 exit "$RPM_EXIT"
@@ -184,5 +191,97 @@ expect 'all(.apps[]; .findings==["different-source"] and .copies[0].match=="othe
 RPMS=$'java-latest-openjdk-devel\tjava-latest-openjdk-devel-1:27-1.x86_64'
 audit 0 --json
 expect 'all(.apps[]; .status=="missing")'
+
+# Redirect only the disposable checkout's fixed roots to the fixture trees.
+sed -i "s|/run/media/chxei/data|$work/data|g; s|/opt/|$work/opt/|g" project/scripts/app-audit.sh
+mkdir -p data/bin opt/zoom "$HOME/locked"
+for tool in stat realpath; do
+    ln -s "$(command -v "$tool")" "bin/$tool"
+done
+cat >bin/mountpoint <<'SH'
+#!/bin/bash
+[[ $1 == -q && ${!#} == "${HOME%/*}/data" ]] || exit 2
+exit "$MOUNT_EXIT"
+SH
+chmod +x bin/mountpoint
+export MOUNT_EXIT=1
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"joplin","name":"Joplin","default":true,
+   "preferred":{"type":"flatpak","appId":"net.cozic.joplin_desktop","remote":"flathub","scope":"system"},
+   "alternatives":[{"type":"file","root":"data-bin","path":"Joplin.AppImage"}]},
+  {"id":"mornye","name":"Mornye","default":false,
+   "preferred":{"type":"file","root":"data-bin","path":"mornye"},
+   "alternatives":[{"type":"file","root":"data-bin","path":"old copy"}]},
+  {"id":"tools","name":"Tools","default":false,
+   "preferred":{"type":"file","root":"home","path":"tool"},
+   "alternatives":[{"type":"file","root":"home","path":"link"},{"type":"file","root":"home","path":"hard"}]}
+]}
+JSON
+# Any accidental launch would leave evidence.
+printf '#!/bin/bash\n: >"%s/launched"\n' "$HOME" >"$HOME/tool"
+chmod +x "$HOME/tool"
+ln -s tool "$HOME/link"
+ln "$HOME/tool" "$HOME/hard"
+cp "$HOME/tool" data/bin/Joplin.AppImage
+cp "$HOME/tool" data/bin/mornye
+cp data/bin/mornye 'data/bin/old copy'
+chmod -x 'data/bin/old copy'
+SYSTEM=''
+audit 1 --json
+expect '.apps[0] | .status=="unknown" and (.unchecked[0].reason|contains("mount")) and .copies==[]'
+expect '.apps[2] | .findings==[] and (.copies|length)==1 and (.copies[0].paths|length)==3'
+SYSTEM=$'net.cozic.joplin_desktop\tflathub'
+audit 1 --json
+expect '.apps[0] | .status=="found" and (.unchecked|length)==1 and (.copies|length)==1'
+MOUNT_EXIT=0
+audit 0 --json
+expect '.apps[0].findings==["duplicate","different-source"]'
+expect '.apps[1] | .findings==["duplicate","broken"] and all(.copies[]; .match=="detection-only")
+    and any(.copies[]; .problems==["not executable"])'
+audit 0
+grep -Fq 'data-bin/old copy' out && grep -Fq 'not executable' out || fail 'file fault in terminal'
+
+# An absent target, broken link, non-regular file and inaccessible parent differ.
+mv "$HOME/tool" "$HOME/locked/tool"
+mv "$HOME/hard" "$HOME/locked/hard"
+mkdir "$HOME/hard"
+audit 0 --json
+expect '.apps[2] | (.copies|length)==2 and ([.copies[].problems[]]|sort)==["dangling symlink","not a regular file"]'
+printf '#!%s/no-python -s\n' "$HOME" >"$HOME/tool"
+chmod +x "$HOME/tool"
+audit 0 --json
+expect '.apps[2] | any(.copies[].problems[]; contains("missing interpreter"))'
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"locked","name":"Locked","default":false,
+  "preferred":{"type":"file","root":"home","path":"locked/missing"},"alternatives":[]}]}
+JSON
+chmod 000 "$HOME/locked"
+audit 1 --json
+chmod 700 "$HOME/locked"
+expect '.apps[0] | .status=="unknown" and (.unchecked|length)==1'
+audit 0 --json
+expect '.apps[0].status=="missing"'
+[[ ! -e "$HOME/launched" ]] || fail 'executed an audited app'
+
+# A package record and the executable it owns describe a single installation.
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"zoom","name":"Zoom","default":false,
+  "preferred":{"type":"file","root":"opt","path":"zoom/zoom"},
+  "alternatives":[{"type":"dnf","package":"zoom"}]}]}
+JSON
+cp data/bin/mornye opt/zoom/zoom
+RPMS=$'zoom\tzoom-1-1.x86_64'
+ORIGINS='"zoom-1-1.x86_64" = {from_repo = "@commandline"}'
+export OWNER=zoom
+audit 0 --json
+expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source.package=="zoom"
+    and .copies[0].match=="detection-only" and (.copies[0].paths[0]|endswith("/opt/zoom/zoom"))'
+OWNER=unknown
+audit 1 --json
+expect '.apps[0] | .findings==[] and .status=="found" and (.unchecked[0].reason|contains("ownership"))'
+OWNER=none
+audit 0 --json
+expect '.apps[0].findings==["duplicate"]'
 
 echo 'Audit checks passed'
