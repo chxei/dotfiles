@@ -32,6 +32,10 @@ cd -- "$script_dir/.." || fatal 'cannot locate project directory'
 source scripts/app-roots.sh || fatal 'cannot load manager paths'
 
 catalog=$(jq -c . apps.json) || fatal 'cannot read apps.json'
+if [[ -v DOTFILES_REVIEWED_CATALOG && $catalog != "$DOTFILES_REVIEWED_CATALOG" ]]; then
+    fatal 'catalog changed, reopen the menu'
+fi
+unset DOTFILES_REVIEWED_CATALOG
 printf '%s\n' "$catalog" | jq -se -f scripts/validate-apps.jq >/dev/null ||
     fatal 'invalid catalog'
 
@@ -468,11 +472,8 @@ run_dnf() {
 
 trusted_flatpak_remote() {
     local scope=$1 remote=$2 repo keys entries section='' line commits=0 summaries=0 status=0
-    if [[ $scope == system ]]; then
-        repo=${FLATPAK_SYSTEM_DIR:-/var/lib/flatpak}/repo
-    else
-        repo=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/repo
-    fi
+    repo=$(flatpak_root "$scope") || return 1
+    repo+=/repo
     keys=$repo/$remote.trustedkeys.gpg
     [[ $repo == /* && -f $repo/config && -r $repo/config && -f $keys && -s $keys && -r $keys ]] || return 1
     entries=$(LC_ALL=C flatpak remotes "--$scope" --show-disabled --columns=name,url,options --json </dev/null) || status=$?
@@ -529,7 +530,8 @@ install_flatpak() {
     flatpak install "--$scope" --app --noninteractive "$remote" "$ref" </dev/null >&2 || status=$?
     check_app
     (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
-    if (( status == 0 )) && jq -e --argjson source "$source" '.copy.source == $source' <<<"$evidence" >/dev/null &&
+    if (( status == 0 )) && jq -e --argjson source "$source" --arg ref "$ref" \
+        '.copy.source == $source and .copy.ref == $ref' <<<"$evidence" >/dev/null &&
         trusted_flatpak_remote "$scope" "$remote"; then
         installed=$(flatpak info "--$scope" --show-ref --show-origin "$ref" </dev/null) || info_status=$?
         (( ! cancelled && info_status < 128 )) || fatal 'cancelled or interrupted'
@@ -742,7 +744,7 @@ publish_go() {
         build=$(go_package "$stage/$command") && [[ $build == "$package" ]] || return 1
     check_catalog
     reason='unsafe or occupied Go destination'
-    same_bin_stage && go_destination "$bin" "$package" || return 1
+    same_bin_stage && [[ $(go_bin) == "$bin" ]] && go_destination "$bin" "$package" || return 1
     (( ! cancelled )) || fatal 'cancelled'
     # Go can overwrite an existing executable. Only publish the verified
     # build with an atomic, no-replacement link in the audited directory.

@@ -15,8 +15,8 @@ These versions describe one working test environment. They do not set minimum ve
 | Python and standard library | `3.15.2-1.fc45` | TAR and ZIP validation, DNF plan parsing, sealed local RPM staging and digest checks |
 | RPM | `6.1.0-1.fc45` | Local inventory and installed build queries. Successful `rpmkeys` trust checks were simulated |
 | DNF5 and libdnf5 | `5.4.9.0-1.fc45` | Cache-only repository checks accepted Fedora, Updates, both RPM Fusion pairs, Charm, Code and OpenAI. The check blocked `antigravity-rpm`. Transactions were simulated |
-| Flatpak | `1.18.6` (RPM `1.19.0^really1.18.6-1.fc45`) | User and system inventories and the local system Flathub remote. Remote queries and installs were simulated |
-| Go | `go1.27.5-X:nodwarf5` (RPM `1.27.5-2.fc45`) | `go version -m -json` identified the installed `github.com/dim-an/cod` executable without launching it. Builds were simulated |
+| Flatpak | `1.18.6` (RPM `1.19.0^really1.18.6-1.fc45`) | The read-only audit matched all 20 system references and origins from `flatpak list`. An isolated user installation exercised two branches and denied access. Preview left a fresh home empty. Remote queries and installs were simulated |
+| Go | `go1.27.5-X:nodwarf5` (RPM `1.27.5-2.fc45`) | `go version -m -json` identified `github.com/dim-an/cod` without launching it. Preview found the same tool under a temporary `go env -w GOBIN` setting. Builds were simulated |
 | npm and Node.js | `11.19.1` and `24.22.3` | Offline global root lookup and detection of Angular CLI and Codex CLI. Registry lookups and installs were simulated |
 
 The scripts use `env`, `dirname`, `cat`, `stat`, `realpath`, `mkdir`, `mktemp`, `sha256sum`, `chmod`, `ln`, `rm` and `rmdir` from coreutils. Apply uses Linux file descriptors under `/proc/self/fd`. Publishing Go tools and downloaded executables requires hard links on the destination filesystem.

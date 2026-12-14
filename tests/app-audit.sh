@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+source tests/flatpak-fixtures.bash
+
 fail() {
     printf 'FAIL %s\n' "$*" >&2
     exit 1
@@ -9,11 +11,11 @@ fail() {
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
-mkdir -p "$work/project/scripts" "$work/bin" "$work/home"
+mkdir -p "$work/project/scripts" "$work/bin" "$work/home" "$work/system" "$work/user"
 cp scripts/validate-apps.jq scripts/app-audit.{sh,jq} scripts/app-roots.sh "$work/project/scripts/"
 cp apps.json "$work/full.json"
 jq 'INDEX(.apps[]; .id) as $apps | {apps: [$apps.cod, $apps.krokiet]}' apps.json >"$work/local.json"
-for tool in bash jq dirname; do
+for tool in bash jq dirname stat; do
     ln -s "$(command -v "$tool")" "$work/bin/$tool"
 done
 cd "$work"
@@ -26,21 +28,10 @@ echo "$0 $*" >>"$PROBE_LOG.unsafe"
 exit 2
 SH
 chmod +x bin/forbidden
-for tool in sudo pkexec pkcon dnf curl wget git ssh mount pip pipx cargo npx dialog; do
+for tool in sudo pkexec pkcon dnf curl wget git ssh mount pip pipx cargo npx dialog flatpak; do
     ln -s forbidden "bin/$tool"
 done
-cat >bin/flatpak <<'SH'
-#!/bin/bash
-echo "$*" >>"$PROBE_LOG"
-[[ $1 == list && $2 == --app && $4 == --columns=application,origin ]] || exit 2
-case $3 in
-    --system) printf '%s' "$SYSTEM" ;;
-    --user) printf '%s' "$USER_APPS"; exit "$USER_EXIT" ;;
-    *) exit 2 ;;
-esac
-SH
-chmod +x bin/flatpak
-export SYSTEM='' USER_APPS='' USER_EXIT=0
+export FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user"
 
 audit() {
     local expected=$1 actual=0
@@ -86,38 +77,54 @@ mv bin/disabled bin/jq
 audit 0 --json
 expect '[.apps[].id] == ["demo","another"] and all(.apps[];
     .status=="missing" and .copies==[] and .unchecked==[] and .findings==[])'
-SYSTEM=$'org.demo.App\tflathub\norg.demo.OtherExtra\tflathub\n'
+deploy_flatpak system org.demo.App
+deploy_flatpak system org.demo.OtherExtra
+ln -s x86_64/stable system/app/org.demo.App/current
 audit 0 --json
 expect '.apps[0] | .status=="found" and .copies==[
-    {source:.preferred,match:"preferred",paths:[],problems:[]}]'
+    {source:.preferred,match:"preferred",paths:[],problems:[],ref:"app/org.demo.App/x86_64/stable"}]'
 expect '.apps[1].status=="missing"'
-USER_APPS=$'org.demo.App\tflathub'
+deploy_flatpak system org.demo.App flathub beta
+deploy_flatpak system org.demo.App flathub stable i386
+audit 0 --json
+expect '.apps[0] | .findings==["duplicate"] and ([.copies[].ref] | sort)==[
+    "app/org.demo.App/i386/stable","app/org.demo.App/x86_64/beta","app/org.demo.App/x86_64/stable"]'
+audit 0
+grep -Fq 'app/org.demo.App/x86_64/beta' out || fail 'missing branch in terminal report'
+mv system/app/org.demo.App/x86_64/beta saved-beta
+mv system/app/org.demo.App/i386 saved-arch
+deploy_flatpak user org.demo.App
 audit 0 --json
 expect '.apps[0] | (.copies | length)==2 and .findings==["duplicate","different-source"]'
 audit 0
 grep -Fq 'Demo (demo)' out && grep -Fq 'duplicate' out && grep -Fq 'Absent opt-ins: 1' out ||
     fail 'terminal report'
-SYSTEM=''
+mv system/app original-system
 audit 0 --json
 expect '.apps[0] | .copies[0].source.scope=="user" and .findings==["different-source"]'
-SYSTEM=$'org.demo.App\tother'
-USER_EXIT=1
+deploy_flatpak system org.demo.App other
+chmod 000 user
 audit 1 --json
 expect '.apps[0] | .status=="found" and .findings==["different-source"]
     and .unchecked[0].source.scope=="user" and (.copies|length)==1'
 expect '.apps[1].status=="unknown"'
-USER_EXIT=0
-USER_APPS=$'malformed\norg.demo.App\tflathub'
+chmod 700 user
+deploy_flatpak user org.demo.Other
+printf 'invalid' >user/app/org.demo.Other/x86_64/stable/active/deploy
 audit 1 --json
-expect '.apps[1] | .status=="unknown" and (.unchecked[0].reason | contains("malformed"))'
-expect '.apps[0] | (.copies|length)==2 and (.unchecked|length)==1'
+expect '.apps[1] | .status=="unknown" and (.unchecked[0].reason | contains("Flatpak"))'
+expect '.apps[0] | (.copies|length)==2 and .unchecked==[]'
 audit 1
-grep -Fq 'malformed Flatpak inventory' out && grep -Fq 'duplicate: 1' out ||
-    fail 'incomplete terminal summary'
-mv bin/flatpak bin/disabled
+grep -Fq 'Flatpak' out && grep -Fq 'duplicate: 1' out || fail 'incomplete terminal summary'
+printf 'flathub\0%064d\0' 2 >user/app/org.demo.Other/x86_64/stable/active/deploy
+audit 1 --json
+expect '.apps[1].status=="unknown"'
+chmod 000 system/app user/app
 audit 1 --json
 expect 'all(.apps[]; .status=="unknown" and (.unchecked|length)==2)'
-mv bin/disabled bin/flatpak
+chmod 700 system/app user/app
+mv user/app saved-user
+mv system/app saved-system
 
 # Only the installed NEVRA can identify a package's current repository.
 cat >bin/rpm <<'SH'
@@ -148,7 +155,6 @@ RPMS+=$'\ngpg-pubkey\tgpg-pubkey-0123abcd-12345678'
 export ORIGINS='"qalculate-1-2.x86_64" = {from_repo = "updates"}
 "steam-5-1.i686" = {from_repo = "rpmfusion-nonfree-updates"}
 "steam-2-1.i686" = {from_repo = "rpmfusion-free"}'
-SYSTEM='' USER_APPS=''
 cat >"$catalog" <<'JSON'
 {"apps":[
   {"id":"qalc","name":"Calculator","default":true,
@@ -166,7 +172,7 @@ audit 0 --json
 expect '.apps[0].copies[0].source.repo=="updates" and .apps[1].copies[0].match=="preferred"'
 expect '.apps[2] | .findings==[] and .copies[0].source.repo=="rpmfusion-nonfree-updates"'
 expect '.apps[3] | .status=="found" and .findings==["different-source"]'
-SYSTEM=$'org.demo.Foliate\tflathub'
+deploy_flatpak system org.demo.Foliate
 ORIGINS='"steam-5-1.i686" = {from_repo = "rpmfusion-free-updates"}'
 audit 0 --json
 expect '.apps[2].findings==["different-source"] and .apps[3].findings==["duplicate","different-source"]'
@@ -213,9 +219,7 @@ expect 'all(.apps[]; .status=="missing")'
 # Redirect only the disposable checkout's fixed roots to the fixture trees.
 sed -i "s|/run/media/chxei/data|$work/data|g; s|/opt/|$work/opt/|g" project/scripts/app-audit.sh
 mkdir -p data/bin opt/viewer "$HOME/locked"
-for tool in stat realpath; do
-    ln -s "$(command -v "$tool")" "bin/$tool"
-done
+ln -s "$(command -v realpath)" bin/realpath
 cat >bin/mountpoint <<'SH'
 #!/bin/bash
 echo "$*" >>"$PROBE_LOG"
@@ -246,11 +250,10 @@ cp "$HOME/tool" data/bin/Joplin.AppImage
 cp "$HOME/tool" data/bin/mornye
 cp data/bin/mornye 'data/bin/old copy'
 chmod -x 'data/bin/old copy'
-SYSTEM=''
 audit 1 --json
 expect '.apps[0] | .status=="unknown" and (.unchecked[0].reason|contains("mount")) and .copies==[]'
 expect '.apps[2] | .findings==[] and (.copies|length)==1 and (.copies[0].paths|length)==3'
-SYSTEM=$'net.cozic.joplin_desktop\tflathub'
+deploy_flatpak system net.cozic.joplin_desktop
 audit 1 --json
 expect '.apps[0] | .status=="found" and (.unchecked|length)==1 and (.copies|length)==1'
 MOUNT_EXIT=0
@@ -331,7 +334,7 @@ cat >"$catalog" <<'JSON'
      "asset":"demo","root":"data-bin","path":"demo"}]}
 ]}
 JSON
-SYSTEM=$'no.mifi.losslesscut\tflathub'
+deploy_flatpak system no.mifi.losslesscut
 cp data/bin/mornye data/bin/cut.AppImage
 cp data/bin/mornye data/bin/demo
 mkdir -p "$HOME/app/bin"
@@ -358,7 +361,7 @@ cat >"$catalog" <<'JSON'
    "preferred":{"type":"cargo","package":"bottom"}}
 ]}
 JSON
-SYSTEM=''
+mv system/app saved-flatpaks
 echo '{"installs":{}}' >"$crates"
 audit 0 --json
 expect 'all(.apps[]; .status=="missing")'
@@ -366,11 +369,11 @@ MOUNT_EXIT=1
 audit 1 --json
 expect '.apps[0].status=="unknown" and .apps[1].status=="missing"'
 MOUNT_EXIT=0
-legacy=$'com.github.qarmin.czkawka\tflathub'
-SYSTEM=$legacy
+legacy=com.github.qarmin.czkawka
+deploy_flatpak system "$legacy"
 audit 0 --json
 expect '.apps[0] | .findings==["different-source","legacy"] and (.copies|length)==1'
-SYSTEM=''
+mv system/app saved-legacy
 binary=data/bin/linux_krokiet_x86_64
 cp data/bin/mornye "$binary"
 audit 0 --json
@@ -393,7 +396,7 @@ expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source.t
     and (.copies[0].paths|length)==2'
 mv "$binary" data/bin/linked
 cp "$HOME/.cargo/bin/krokiet" "$binary"
-SYSTEM=$legacy
+mv saved-legacy system/app
 audit 0 --json
 expect '.apps[0] | .findings==["duplicate","different-source","legacy"] and (.copies|length)==3'
 mv "$HOME/.cargo/bin/btm" "$HOME/.cargo/bin/btm-old"
@@ -410,7 +413,7 @@ expect '.apps[1].status=="unknown"'
 [[ ! -e "$HOME/launched" ]] || fail 'executed a Cargo tool'
 
 # A matching name alone is insufficient. Check the exact embedded Go package.
-unset GOBIN GOPATH
+unset GOBIN GOPATH GOENV XDG_CONFIG_HOME
 cat >bin/go <<'SH'
 #!/bin/bash
 echo "$*" >>"$PROBE_LOG"
@@ -433,6 +436,28 @@ cp data/bin/mornye "$HOME/go/bin/cod"
 audit 0 --json
 expect '.apps[0].status=="missing"'
 GO_BUILD='{"Path":"github.com/dim-an/cod"}'
+mkdir -p "$HOME/.config/go" "$HOME/custom go/bin"
+mv "$HOME/go/bin/cod" "$HOME/custom go/bin/cod"
+printf 'GOBIN=%s\n' "$HOME/custom go/bin" >"$HOME/.config/go/env"
+audit 0 --json
+expect '.apps[0].copies[0].paths[0] | endswith("custom go/bin/cod")'
+GOPATH="$HOME/override" audit 0 --json
+expect '.apps[0].status=="found"'
+GOENV=off audit 0 --json
+expect '.apps[0].status=="missing"'
+GOBIN="$HOME/override" audit 0 --json
+expect '.apps[0].status=="missing"'
+printf 'GOPATH=%s:%s\n' "$HOME/custom go" "$HOME/ignored" >"$HOME/.config/go/env"
+audit 0 --json
+expect '.apps[0].status=="found"'
+GOPATH="$HOME/override" audit 0 --json
+expect '.apps[0].status=="missing"'
+chmod 000 "$HOME/.config/go/env"
+audit 1 --json
+expect '.apps[0].status=="unknown"'
+chmod 600 "$HOME/.config/go/env"
+mv "$HOME/.config/go/env" saved-go-env
+mv "$HOME/custom go/bin/cod" "$HOME/go/bin/cod"
 ln -s "$HOME/go/bin/cod" "$HOME/.local/bin/cod"
 audit 0 --json
 expect '.apps[0] | .findings==[] and (.copies|length)==1 and .copies[0].source==.preferred
@@ -470,11 +495,11 @@ expect '.apps[0] | (.copies|length)==1 and (.copies[0].paths|length)==1'
 
 # Inspect all local source types together and check for changes to the inputs.
 fixture_state() {
-    find project home opt data bin -printf '%p %m %y %T@ %s %l\n' | sort
-    find project home opt data bin -type f -exec sha256sum {} + | sort
+    find project home opt data bin system user -printf '%p %m %y %T@ %s %l\n' | sort
+    find project home opt data bin system user -type f -exec sha256sum {} + | sort
 }
 jq -s '{apps: map(.apps) | add}' local.json viewer.json >"$catalog"
-SYSTEM=''
+mv system/app saved-legacy
 echo '{"installs":{"krokiet 1.0.0 (registry+demo)":{"bins":["krokiet"]}}}' >"$crates"
 RPMS=$'viewer\tviewer-1-1.x86_64'
 OWNER=viewer
@@ -618,7 +643,7 @@ mv data previous-data
 mv opt previous-opt
 mkdir -p home data/bin opt/node_modules
 NPM_ROOT=$work/opt/node_modules
-RPMS='' ORIGINS='' SYSTEM='' USER_APPS=''
+RPMS='' ORIGINS=''
 cp full.json "$catalog"
 check_reports 0 29 25 12
 jq -e --slurpfile catalog full.json '
@@ -626,8 +651,10 @@ jq -e --slurpfile catalog full.json '
     and all(.apps[]; .status=="missing" and .findings==[] and .copies==[] and .unchecked==[])
 ' report.json >/dev/null || fail 'empty inventory coverage'
 
-SYSTEM=$'net.cozic.joplin_desktop\tflathub\norg.freefilesync.FreeFileSync\tflathub\n'"$legacy"
-USER_APPS=$'net.cozic.joplin_desktop\tflathub'
+mv saved-legacy system/app
+deploy_flatpak system net.cozic.joplin_desktop
+deploy_flatpak system org.freefilesync.FreeFileSync
+deploy_flatpak user net.cozic.joplin_desktop
 RPMS=$'foliate\tfoliate-1-1.x86_64'
 mkdir -p data/bin/appimages "$NPM_ROOT/@angular/cli"
 echo '{"name":"@angular/cli","version":"1","bin":{"ng":"ng.js"}}' >"$NPM_ROOT/@angular/cli/package.json"
@@ -661,10 +688,12 @@ check_reports 1 26 22 10
 jq -e '([.apps[] | select(.status=="unknown") | .id] | sort) == ["angular-cli","cod","codex-cli"]
     and any(.apps[]; .id=="joplin" and (.copies|length)==3)' report.json >/dev/null ||
     fail 'partial report after failed probes'
-for tool in npm flatpak rpm mountpoint; do
+for tool in npm rpm mountpoint; do
     mv "bin/$tool" "disabled-$tool"
 done
+chmod 000 system user
 audit 1 --json
+chmod 700 system user
 expect '(.apps|length)==66 and all(.apps[] | select(.preferred.type=="npm" or .preferred.type=="flatpak");
     .status=="unknown" and .unchecked!=[])'
 

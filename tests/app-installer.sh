@@ -13,9 +13,11 @@ trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work"/{bin,project/scripts,home}
 cp scripts/*.jq scripts/app-*.sh scripts/*.py "$work/project/scripts/"
 cp apps.json "$work/full.json"
+cp tests/flatpak-fixtures.bash "$work/"
 cd "$work"
+source ./flatpak-fixtures.bash
 catalog=project/apps.json
-for tool in bash dirname jq stat; do
+for tool in bash dirname jq stat mkdir; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 cat >bin/forbidden <<'SH'
@@ -31,16 +33,11 @@ cat >bin/flatpak <<'SH'
 #!/bin/bash
 set -eu
 echo "$0 $*" >>"$HOME/calls"
+source "$HOME/../flatpak-fixtures.bash"
 scope=${2#--}
 mode=normal
 if [[ -e $HOME/flatpak-mode ]]; then mode=$(<"$HOME/flatpak-mode"); fi
 case "$*" in
-    'list --app --system --columns=application,origin'|'list --app --user --columns=application,origin')
-        scope=${3#--}
-        initial=${SYSTEM:-}
-        if [[ $scope == user ]]; then initial=${USER_APPS:-}; fi
-        if [[ -n $initial ]]; then printf '%s\n' "$initial"; fi
-        if [[ -f $HOME/$scope.apps ]]; then cat "$HOME/$scope.apps"; fi ;;
     "remotes --$scope --show-disabled --columns=name,url,options --json")
         [[ -f $HOME/$scope.remotes ]] || exit 1
         cat "$HOME/$scope.remotes"
@@ -55,7 +52,7 @@ case "$*" in
             ambiguous) printf 'app/%s/x86_64/stable\napp/%s/x86_64/beta\n' "$6" "$6" ;;
             *)
                 echo "app/$6/x86_64/stable"
-                if [[ $mode == appeared ]]; then printf '%s\tother\n' "$6" >"$HOME/user.apps"; fi
+                if [[ $mode == appeared ]]; then deploy_flatpak "$FLATPAK_USER_DIR" "$6" other; fi
                 if [[ $mode == changed ]]; then echo '[]' >"$HOME/$scope.remotes"; fi ;;
         esac ;;
     "install --$scope --app --noninteractive flathub app/"*/x86_64/stable)
@@ -70,7 +67,9 @@ case "$*" in
             wrong-scope) scope=user ;;
             changed-after) echo '[]' >"$HOME/$scope.remotes" ;;
         esac
-        printf '%s\t%s\n' "${id%%/*}" "$remote" >>"$HOME/$scope.apps"
+        branch=stable
+        if [[ $mode == wrong-branch ]]; then branch=beta; fi
+        deploy_flatpak "$HOME/../$scope" "${id%%/*}" "$remote" "$branch"
         if [[ $mode == partial ]]; then exit 1; fi ;;
     "info --$scope --show-ref --show-origin app/"*)
         if [[ $mode == different-ref ]]; then echo "${5%/*}/beta flathub"
@@ -79,14 +78,13 @@ case "$*" in
 esac
 SH
 chmod +x bin/flatpak
-SYSTEM='' USER_APPS=''
 manager_env=()
 
 preview() {
     local expected=$1 input=$2 actual=0
     shift 2
     : >home/calls
-    env -i PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+    env -i PATH="$work/bin" HOME="$work/home" FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user" \
         "${manager_env[@]}" \
         bash project/scripts/app-installer.sh "$@" <<<"$input" >out 2>err || actual=$?
     [[ ! -e home/unsafe ]] || fail 'unexpected command'
@@ -109,10 +107,20 @@ cat >small.json <<'JSON'
 ]}
 JSON
 cp small.json "$catalog"
+# Leave real Flatpak on PATH for an empty-home preview. Invoking its list
+# command here would initialize a repository or cache in the fixture.
+if command -v flatpak >/dev/null; then
+    mkdir empty-home real-bin
+    ln -s "$(command -v flatpak)" real-bin/flatpak
+    env -i PATH="$work/real-bin:$work/bin" HOME="$work/empty-home" FLATPAK_SYSTEM_DIR="$work/empty-system" \
+        bash project/scripts/app-installer.sh --defaults >out 2>err || fail 'empty-home preview'
+    [[ ! -e empty-system && -z $(find empty-home -mindepth 1 -print -quit) ]] ||
+        fail 'preview initialized Flatpak'
+fi
 preview 0 'not input' --defaults
 grep -Eq '^Renamed \(demo\).*would install.*system flathub org.demo.Test' out &&
     ! grep -q 'Second' out || fail 'default selection'
-SYSTEM=$'org.demo.Test\tflathub'
+deploy_flatpak system org.demo.Test
 preview 0 '["czkawka","demo","krokiet","demo"]'
 grep -Eq '^Second \(krokiet\).*would install.*user example org.demo.Example' out &&
     grep -Eq '^Renamed \(demo\).*skip.*system flathub org.demo.Test' out || fail 'menu decisions'
@@ -132,6 +140,16 @@ reject() {
 }
 
 cp small.json "$catalog"
+# The menu checked the original just before starting Bash. The installer
+# must independently reject a different source loaded at process startup.
+manager_env=("DOTFILES_REVIEWED_CATALOG=$(jq -c . small.json)")
+preview 0 '["demo"]'
+jq '.apps[0].preferred.remote="changed"' small.json >"$catalog"
+reject '["demo"]'
+reject '["demo"]' --apply
+grep -q 'catalog changed' err || fail 'menu handoff did not pin the reviewed source'
+manager_env=()
+cp small.json "$catalog"
 for input in '' '{' 'null' '[false]' '["demo"] []' '["demo","unknown"]' '["demo","local"]'; do
     reject "$input"
     reject "$input" --apply
@@ -148,21 +166,22 @@ reject '["demo"]'
 
 # Exercise real copies and failures in both Flatpak scopes.
 cp small.json "$catalog"
-USER_APPS=$'org.demo.Test\tother'
+deploy_flatpak user org.demo.Test other
 preview 1 '["demo"]'
 grep -Eq 'skip.*review.*duplicate' out && grep -q 'user other org.demo.Test' out ||
     fail 'duplicate installations require review'
-SYSTEM=''
+mv system/app initial-system
 preview 0 '["demo"]'
 grep -Eq 'skip.*different-source' out || fail 'different source alone'
-USER_APPS='bad inventory'
+printf 'bad inventory' >user/app/org.demo.Test/x86_64/stable/active/deploy
 preview 1 '["demo"]'
-grep -Eq 'review' out && grep -q 'malformed Flatpak inventory' out ||
+grep -Eq 'review' out && grep -q 'cannot verify Flatpak deployment' out ||
     fail 'incomplete inventory'
-USER_APPS=''
+mv user/app initial-user
 
 # Inject faults only into this copy of the audit, after capturing valid rows.
-env -i PATH="$work/bin" HOME="$work/home" bash project/scripts/app-audit.sh --json >valid.json
+env -i PATH="$work/bin" HOME="$work/home" FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user" \
+    bash project/scripts/app-audit.sh --json >valid.json
 mv project/scripts/app-audit.sh real-audit
 cat >project/scripts/app-audit.sh <<'SH'
 [[ $# == 1 && $1 == --json ]] || exit 2
@@ -304,10 +323,11 @@ jq --argjson missing "$missing" --argjson others "$others" '
     [.apps[] | select(.id | IN($missing[], $others[]) | not) | .preferred]
 ' full.json >installed
 seed_handoff() {
-    local package name root path
-    USER_APPS=''
+    local package name root path id remote
     mkdir -p data/bin/appimages opt home/.local/bin home/go/bin home/node_modules
-    SYSTEM=$(jq -r '.[] | select(.type=="flatpak") | [.appId,.remote] | @tsv' installed)
+    while IFS=$'\t' read -r id remote; do
+        deploy_flatpak system "$id" "$remote"
+    done < <(jq -r '.[] | select(.type=="flatpak") | [.appId,.remote] | @tsv' installed)
     jq -r '.[] | select(.type=="dnf") | [.package,"\(.package)-1-2.x86_64"] | @tsv' installed >rpms
     printf 'version = "1.0"\n\n[nevras]\n' >origins
     jq -r '.[] | select(.type=="dnf") | "\"\(.package)-1-2.x86_64\" = {from_repo = \"\(.repo // "updates")\"}"' installed >>origins
@@ -331,13 +351,13 @@ seed_handoff
 
 fixture_state() {
     # The command log and the apply process ID belong to the test harness.
-    find project data opt home bin -not -path home/calls -not -path home/pid -printf '%p %m %s %l\n' | sort
-    find project data opt home bin -type f -not -path home/calls -not -path home/pid -exec sha256sum {} + | sort
+    find project data opt home bin system user -not -path home/calls -not -path home/pid -printf '%p %m %s %l\n' | sort
+    find project data opt home bin system user -type f -not -path home/calls -not -path home/pid -exec sha256sum {} + | sort
     sha256sum rpms origins
 }
 
 before=$(fixture_state)
-env -i PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+env -i PATH="$work/bin" HOME="$work/home" FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user" \
     bash project/scripts/app-audit.sh --json >handoff || fail 'incomplete handoff audit'
 jq -e --argjson missing "$missing" --argjson others "$others" '
     (.apps | length) == 66 and [.apps[] | select(.status == "missing") | .id] == $missing and
@@ -368,11 +388,11 @@ preview 0 '["czkawka","krokiet"]'
 grep -Eq 'would install · cargo krokiet --locked' out &&
     grep -Fq 'GitHub binary qarmin/czkawka linux_krokiet_x86_64 → data-bin/linux_krokiet_x86_64' out &&
     ! grep -q 'com.github.qarmin.czkawka' out || fail 'Krokiet source roles'
-USER_APPS=$'com.github.qarmin.czkawka\tflathub'
+deploy_flatpak user com.github.qarmin.czkawka
 preview 1 '["krokiet"]'
 grep -Eq 'skip.*review.*legacy.*migration' out &&
     ! grep -q 'Conditional fallback' out || fail 'legacy GTK requires migration review'
-USER_APPS=''
+mv user/app legacy-user
 ln -s absent data/bin/linux_krokiet_x86_64
 preview 1 '["krokiet","micro"]'
 grep -Eq 'skip.*review.*dangling symlink.*broken' out &&
@@ -392,13 +412,13 @@ grep -Eq 'discord\).*skip.*review.*unverified' out && grep -q 'installed RPM ori
 mv bin/flock disabled-flock
 ln -s "$(command -v flock)" bin/flock
 cp small.json "$catalog"
-SYSTEM='' USER_APPS=''
+mv system/app handoff-system
 preview 0 '' --defaults
-SYSTEM=$'org.demo.Test\tflathub'
+deploy_flatpak system org.demo.Test
 
 apply_selection() {
     local root="$work/home/cargo root"
-    env -i CARGO_INSTALL_ROOT="$root" PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+    env -i CARGO_INSTALL_ROOT="$root" PATH="$work/bin" HOME="$work/home" \
         FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user" \
         "${manager_env[@]}" \
         bash -c 'echo $$ >"home/pid"; exec bash project/scripts/app-installer.sh --apply "$@"' bash "$@"
@@ -417,8 +437,7 @@ apply_check() {
 apply_check 0 '' --defaults
 grep -Eq '^Renamed .*skip.*org.demo.Test' out || fail 'stale preview'
 apply_check 1 '["krokiet","demo"]'
-grep -Eq '^Second .*blocked.*flatpak' out && grep -Eq '^Renamed .*skip' out &&
-    [[ $(grep -c 'list --app --system' home/calls) == 2 ]] || fail 'independent checks'
+grep -Eq '^Second .*blocked.*flatpak' out && grep -Eq '^Renamed .*skip' out || fail 'independent checks'
 
 mv project/scripts/app-audit.sh project/scripts/real-audit.sh
 cat >project/scripts/app-audit.sh <<'SH'
@@ -536,7 +555,7 @@ echo '{"installs":{}}' >"$root/.crates2.json"
 echo success >home/cargo-mode
 jq '.apps |= map(select(.id=="bottom" or .id=="krokiet" or .id=="anydesk"))' full.json >"$catalog"
 mv data/bin/linux_krokiet_x86_64 dangling
-SYSTEM=''
+mv system/app second-system
 apply_check 1 '["anydesk","bottom","czkawka","krokiet"]'
 grep -Eq '^AnyDesk .*blocked' out && grep -Eq '^Bottom .*installed.*cargo bottom.*bin/btm' out &&
     grep -Eq '^Krokiet .*installed.*cargo krokiet' out || fail 'Cargo identities'
@@ -580,10 +599,10 @@ for mode in cancelled signal interrupted; do
         [[ $(grep -c '^audit' home/calls) == 2 ]] || fail "cancellation: $mode"
 done
 
-USER_APPS=$'com.github.qarmin.czkawka\tflathub'
+deploy_flatpak user com.github.qarmin.czkawka
 apply_check 1 '["krokiet"]'
 grep -q 'migration review' out && ! grep -q '^cargo ' home/calls || fail 'GTK suppresses apply'
-USER_APPS=''
+mv user/app second-legacy
 
 # A renamed app with two fallback methods, a file and a forbidden crate.
 cat >"$catalog" <<'JSON'
@@ -1224,7 +1243,7 @@ reset_flatpaks() {
         printf '[remote "flathub"]\nurl=https://dl.flathub.org/repo/\ngpg-verify=true\ngpg-verify-summary=true\n' >"$scope/repo/config"
         echo fixture >"$scope/repo/flathub.trustedkeys.gpg"
         echo '[{"name":"flathub","url":"https://dl.flathub.org/repo/","options":""}]' >"home/$scope.remotes"
-        : >"home/$scope.apps"
+        rm -rf -- "$work/$scope/app"
     done
 }
 reset_flatpaks
@@ -1243,12 +1262,26 @@ apply_check 0 '' --defaults
     ! grep -Eq 'flatpak (remotes|remote-info|install)|^resolve' home/calls || fail 'alternative RPMs'
 reset_rpms
 cp bin/forbidden data/bin/appimages/joplin.appimage
-USER_APPS=$'com.github.johnfactotum.Foliate\tother'
+deploy_flatpak user com.github.johnfactotum.Foliate other
 apply_check 0 '' --defaults
 grep -q 'skip.*user other.*Foliate' out && grep -q 'skip.*joplin.appimage' out &&
     ! grep -Eq 'flatpak (remotes|remote-info|install)|^resolve' home/calls || fail 'user copy or AppImage'
-USER_APPS=''
+mv user/app user-foliate
 mv data/bin/appimages/joplin.appimage saved-joplin
+
+# An unreadable user installation and multiple branches both forbid apply.
+deploy_flatpak user com.github.johnfactotum.Foliate
+chmod 000 user
+preview 1 '["foliate"]'
+grep -q 'Flatpak inventory unavailable' out || fail 'user inventory silently treated as empty'
+apply_check 1 '["foliate"]'
+chmod 700 user
+! grep -Eq 'flatpak (remotes|remote-info|install)' home/calls || fail 'ignored inaccessible user scope'
+deploy_flatpak user com.github.johnfactotum.Foliate flathub beta
+apply_check 1 '["foliate"]'
+grep -q 'beta.*stable.*duplicate' out && ! grep -Eq 'flatpak (remotes|remote-info|install)' home/calls ||
+    fail 'different branches coalesced'
+reset_flatpaks
 
 # The catalog supplies both scope and ID. Never take trust from the other scope.
 jq '.apps |= map(select(.id!="local")) | .apps[1].preferred.remote="flathub"
@@ -1284,7 +1317,7 @@ for mode in absent runtime lookalike wrong-arch ambiguous appeared changed; do
     [[ $(grep -c 'flatpak remote-info' home/calls) == 1 ]] &&
         ! grep -Eq 'flatpak install|^cargo' home/calls || fail "Flatpak proposal: $mode"
 done
-for mode in failed empty other wrong-scope different-ref partial changed-after; do
+for mode in failed empty other wrong-scope wrong-branch different-ref partial changed-after; do
     reset_flatpaks
     echo "$mode" >home/flatpak-mode
     apply_check 1 '["demo"]'
@@ -1398,7 +1431,6 @@ apply_check 0 "$opt_ins"
 
 # A user prefix with a space and two scopes providing different commands.
 mv bin/npm audit-npm
-ln -s "$(command -v mkdir)" bin/mkdir
 cat >bin/npm <<'SH'
 #!/bin/bash
 set -eu
@@ -1740,6 +1772,7 @@ case $mode in
     wrong) package=other.example/tool ;;
     appeared) echo other.example/tool >"$home/competitor"; chmod +x "$home/competitor" ;;
     occupied) echo competing >"$bin/tool" ;;
+    moved-bin) echo "GOBIN=$home/elsewhere" >"$home/go-env" ;;
     link) ln -s "$home/../bin/forbidden" "$GOBIN/tool"; exit 0 ;;
 esac
 cp "$home/../bin/forbidden" "$GOBIN/tool"
@@ -1757,11 +1790,15 @@ go_fixture() {
         preferred:{type:"go",$package},fallbacks:[{type:"cargo",package:"first"}],
         alternatives:[{type:"file",root:"home",path:"competitor"}]}]}' >"$catalog"
 }
-for location in explicit gopath default; do
+for location in explicit gopath default persistent; do
     case $location in
         explicit) bin="$work/home/go tools"; manager_env=("GOBIN=$bin" "GOPATH=$work/home/ignored") ;;
         gopath) bin="$work/home/first/bin"; manager_env=("GOPATH=$work/home/first:$work/home/second") ;;
         default) bin="$work/home/go/bin"; manager_env=() ;;
+        persistent)
+            bin="$work/home/persistent go"
+            printf 'GOBIN=%s\n' "$bin" >home/go-env
+            manager_env=("GOENV=$work/home/go-env") ;;
     esac
     if [[ $location == gopath ]]; then go_fixture "$bin" example.org/tool/v2; else go_fixture "$bin"; fi
     package=$(<home/go-package)
@@ -1774,11 +1811,14 @@ for location in explicit gopath default; do
     apply_check 0 '' --defaults
     grep -q 'skip .*found go ' out && ! grep -Eq '^(go install|cargo )' home/calls || fail 'Go rerun'
 done
-for mode in lookalike dangling redirected wildcard unavailable fail cancel empty wrong nonexec link partial occupied race changed appeared; do
+for mode in lookalike dangling redirected wildcard unavailable fail cancel empty wrong nonexec link partial occupied race changed moved-bin appeared; do
     bin="$work/home/go-$mode"
     manager_env=("GOBIN=$bin")
     go_fixture "$bin"
     case $mode in
+        moved-bin)
+            printf 'GOBIN=%s\n' "$bin" >home/go-env
+            manager_env=("GOENV=$work/home/go-env") ;;
         lookalike)
             mkdir "$bin"
             echo other.example/tool >"$bin/tool"

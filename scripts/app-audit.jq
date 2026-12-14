@@ -15,18 +15,20 @@ def inventory($name; valid):
   end;
 
 def flatpak_inventory:
-  inventory("Flatpak"; (.[0] | test("^[A-Za-z0-9_-]+(\\.[A-Za-z0-9_-]+){2,}$"))
-                   and (.[1] | test("^[A-Za-z0-9][A-Za-z0-9_.-]*$")));
+  if . != null then split("\n") | map(split("\t")) end;
 
 def flatpaks($inv; $preferred):
   ("system", "user") as $scope
   | .scope = $scope
   | . as $expected
   | $inv[$scope] as $list
-  | (if $list.error then unchecked($expected; $list.error) else empty end),
-    ($list.rows[] | select(.[0] == $expected.appId)
-      | ($expected + {remote: .[1]}) as $actual
-      | copy($actual; if $actual == $preferred then "preferred" else "other" end));
+  | if $list == null then unchecked($expected; "Flatpak inventory unavailable")
+    else $list[] | select(.[0] == $expected.appId)
+      | if length != 3 then unchecked($expected; "cannot verify Flatpak deployment")
+        else ($expected + {remote: .[1]}) as $actual
+        | copy($actual; if $actual == $preferred then "preferred" else "other" end) + {ref: .[2]}
+        end
+    end;
 
 # Read only DNF5's generated NEVRA -> from_repo entries. An unfamiliar layout
 # leaves origins unknown without discarding the installed RPM inventory.
@@ -112,7 +114,7 @@ def combine_paths:
 
 def merge_copies:
   [.[] | select(.source.type == "dnf")] as $rpms
-  | group_by(.identity // [.source,.venv])
+  | group_by(.identity // [.source,.venv,.ref])
   | map([.[] | .owner | select(. != "" and . != null)] as $owners
         | ($rpms | map(select(.source.package | IN($owners[]))) | first) as $rpm
         | combine_paths | del(.identity, .owner)
@@ -120,7 +122,7 @@ def merge_copies:
           elif $rpms != [] and ($owners | index("?")) then
             unchecked(.source; "RPM ownership unknown")
           else . end)
-  | group_by([.source,.venv])
+  | group_by([.source,.venv,.ref])
   | map((if .[0].reason or .[0].source.type == "go" then .[] else combine_paths end)
         | del(.venv));
 
@@ -165,6 +167,7 @@ def terminal:
     (["\(.name) (\(.id))", group_name, .status, .findings[]] | join(" · ")),
     "  Preferred  \(.preferred | source_label)",
     (.copies[] | "  Found      \(.source | source_label) [\(.match)]" +
+      (if .ref then " \(.ref)" else "" end) +
       (if .problems != [] then " \(.problems | join(", "))" else "" end) +
       (if (.paths | length) > 1 or (.paths != [] and .source.root == null)
        then " \(.paths | join(", "))" else "" end)),

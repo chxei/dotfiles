@@ -22,6 +22,7 @@ bash scripts/app-installer.sh --apply --defaults
 - Without `--defaults`, the future restore menu supplies one JSON array of selected IDs over standard input. Use exactly that selection, including any opt-ins. An empty array selects nothing. Reject missing or malformed input without falling back to defaults or prompting for IDs.
 - Resolve paths relative to the script. Validate the complete catalog before any probe. Pass the ID array through [the existing resolver](../scripts/resolve-app-ids.jq) to map `czkawka` to `krokiet` and retain each canonical ID's first occurrence. Check membership and installability against the validated catalog.
 - Reject invalid options, unknown IDs and any preferred `file` before acting on **any** ID. An empty defaults list selects nothing. Keep the same catalog throughout a run. Stop if it changes.
+- For menu calls, compare the loaded snapshot with `DOTFILES_REVIEWED_CATALOG` before probing anything. Reject a mismatch with exit 2. Direct calls continue to load and validate the catalog independently.
 
 ### Preview and results
 

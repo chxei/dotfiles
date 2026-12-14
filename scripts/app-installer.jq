@@ -61,6 +61,7 @@ def valid_row($app):
 
 def copy_label:
   (.source | source_label)
+  + (if .ref then " [\(.ref)]" else "" end)
   + (if .paths != [] and .source.type != "file" then " [\(.paths | join(", "))]" else "" end)
   + (if .match == "unverified" then " (unverified)" else "" end)
   + (if .problems != [] then " (\(.problems | join(", ")))" else "" end);

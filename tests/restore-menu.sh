@@ -73,6 +73,7 @@ SH
 chmod +x bin/dialog
 
 cat >project/scripts/app-installer.sh <<'SH'
+[[ ${DOTFILES_REVIEWED_CATALOG:-} == "$(jq -c . apps.json)" ]] || exit 96
 printf '%s\n' "$#" "$@" >>"$HOME/calls"
 while IFS= read -r line; do printf '%s\n' "$line" >>"$HOME/input"; done
 if (( $# )); then

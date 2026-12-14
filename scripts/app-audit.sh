@@ -37,6 +37,58 @@ probe() {
     fi
 }
 
+# `flatpak list` can initialize repositories and caches, and can silently
+# return an empty list on access errors. Inspect only active app deployments.
+flatpak_origin() {
+    local active=$1 remote commit LC_ALL=C
+    [[ -L $active && -r $active && -x $active && -f $active/deploy && ! -L $active/deploy ]] || return 1
+    # The Flatpak deploy GVariant begins with two NUL-terminated strings.
+    # Require the recorded commit to identify this very deployment.
+    {
+        IFS= read -r -d '' -n 256 remote &&
+        IFS= read -r -d '' -n 65 commit
+    } <"$active/deploy" || return 1
+    [[ $remote =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ && ${#remote} -lt 256 &&
+       $commit =~ ^[0-9a-f]{64}$ && $active -ef ${active%/*}/$commit ]] || return 1
+    printf '%s\n' "$remote"
+}
+
+flatpak_inventory() {
+    local root dir ids id arch branch remote seen LC_ALL=C
+    root=$(flatpak_root "$1") || return 1
+    for dir in "$root" "$root/app"; do
+        if [[ ! -d $dir ]]; then confirmed_missing "$dir"; return; fi
+        [[ -r $dir && -x $dir ]] || return 1
+    done
+    ids=$(jq -r '[.apps[] | (.preferred, .fallbacks[]?, .alternatives[])
+        | select(.type=="flatpak") | .appId] | unique[]' <<<"$catalog") || return 1
+    # probe runs this function in a subshell. A row containing only an ID
+    # marks incomplete evidence for that app without discarding other refs.
+    shopt -s nullglob
+    while IFS= read -r id; do
+        dir=$root/app/$id
+        if [[ ! -d $dir ]] && confirmed_missing "$dir"; then continue; fi
+        seen=0
+        for arch in "$dir"/*; do
+            [[ $arch != "$dir/current" ]] || continue
+            if [[ ! -d $arch || ! -r $arch || ! -x $arch || ! ${arch##*/} =~ ^[a-zA-Z0-9_]+$ ]]; then
+                printf '%s\n' "$id"
+                continue
+            fi
+            for branch in "$arch"/*; do
+                seen=1
+                if [[ -r $branch && -x $branch && ${branch##*/} =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] &&
+                    remote=$(flatpak_origin "$branch/active"); then
+                    printf '%s\t%s\t%s\n' "$id" "$remote" "app/$id/${arch##*/}/${branch##*/}"
+                else
+                    printf '%s\n' "$id"
+                fi
+            done
+        done
+        if (( ! seen )); then printf '%s\n' "$id"; fi
+    done <<<"$ids"
+}
+
 # Use stat's diagnostic to distinguish absence from denied access and I/O errors.
 # Follow links for device/inode identity. Never run a target or its interpreter.
 inspect_file() {
@@ -90,7 +142,7 @@ collect_files() {
     local root relative path identity problem error check_rpm owner mounted='' data=/run/media/chxei/data
     local check_go build gobin
     local -A builds=()
-    gobin=$(go_bin) || gobin=''
+    if [[ " $types " == *" go "* ]]; then gobin=$(go_bin) || gobin=''; fi
     jq -r '.apps[] | [.preferred, .fallbacks[]?, .alternatives[]]
         | any(.[]; .type=="dnf" or .format=="rpm") as $rpm
         | any(.[]; .type=="go") as $go
@@ -146,12 +198,6 @@ managed_file() {
     jq -n --arg package "$package" --arg path "$path" --arg identity "$identity" --arg venv "${3:-}" \
         --arg problem "$problem" --arg error "$error" \
         '{$package,$path,$identity,$problem,$error,$venv}'
-}
-
-confirmed_missing() {
-    local info
-    ! info=$(LC_ALL=C stat -L -- "$1" 2>&1) &&
-        [[ $info == *': No such file or directory' && ! -L $1 ]]
 }
 
 # Resolve npm's configured prefix without logs, cache writes or update checks.
@@ -271,8 +317,8 @@ collect() {
         collect_pipx || return 2
     fi
     if [[ " $types " == *" flatpak "* ]]; then
-        probe system flatpak list --app --system --columns=application,origin || return 2
-        probe user flatpak list --app --user --columns=application,origin || return 2
+        probe system flatpak_inventory system || return 2
+        probe user flatpak_inventory user || return 2
     fi
     if [[ " $types " == *" dnf "* ]]; then
         probe rpm rpm -qa --qf '%{NAME}\t%{NEVRA}\n' || return 2

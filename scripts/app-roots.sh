@@ -1,4 +1,20 @@
 # Resolve manager directories identically for the read-only audit and apply.
+confirmed_missing() {
+    local info
+    ! info=$(LC_ALL=C stat -L -- "$1" 2>&1) &&
+        [[ $info == *': No such file or directory' && ! -L $1 ]]
+}
+
+flatpak_root() {
+    local root=${FLATPAK_SYSTEM_DIR:-/var/lib/flatpak} data
+    if [[ $1 == user ]]; then
+        data=${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}
+        root=${FLATPAK_USER_DIR:-${data:+$data/flatpak}}
+    fi
+    [[ $root == /* && $root != *[[:cntrl:]]* ]] || return 1
+    printf '%s\n' "$root"
+}
+
 npm_root() {
     local root
     root=$(NODE_OPTIONS= NODE_DISABLE_COMPILE_CACHE=1 npm root --global --offline --ignore-scripts \
@@ -22,7 +38,25 @@ pipx_home() {
 }
 
 go_bin() {
-    local path=${GOPATH:-${HOME:+$HOME/go}} bin=${GOBIN:-}
+    local base=${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}
+    local config=${GOENV:-${base:+$base/go/env}}
+    local line saved_bin='' saved_path='' bin path
+    # go env can initialize telemetry. Its user file contains literal KEY=value
+    # lines. An exported value wins over the saved one for that same key.
+    if [[ ! ${GOBIN:-} && $config != off ]]; then
+        [[ $config == /* ]] || return 1
+        if ! confirmed_missing "$config"; then
+            [[ -f $config && -r $config ]] || return 1
+            while IFS= read -r line || [[ $line ]]; do
+                case $line in
+                    GOBIN=*) saved_bin=${line#*=} ;;
+                    GOPATH=*) saved_path=${line#*=} ;;
+                esac
+            done <"$config" || return 1
+        fi
+    fi
+    bin=${GOBIN:-$saved_bin}
+    path=${GOPATH:-${saved_path:-${HOME:+$HOME/go}}}
     if [[ ! $bin && $path == /* ]]; then bin=${path%%:*}/bin; fi
     [[ $bin == /* && $bin != *[[:cntrl:]]* ]] || return 1
     printf '%s\n' "$bin"

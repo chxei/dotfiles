@@ -63,7 +63,8 @@ run_installer() {
     local current
     current=$(jq -c . apps.json) && [[ $current == "$catalog" ]] ||
         fatal 'catalog changed or unreadable, reopen the menu'
-    printf '%s\n' "$selection" | bash scripts/app-installer.sh "$@"
+    # Bind the installer's own read to the snapshot shown in the checklist.
+    printf '%s\n' "$selection" | DOTFILES_REVIEWED_CATALOG="$catalog" bash scripts/app-installer.sh "$@"
 }
 
 run_installer

@@ -46,7 +46,7 @@ Cancel or Esc discards the selection. An accepted empty selection or a catalog w
 4. After preview exit `0` or `1`, ask **Install eligible applications from this selection?** in the same session. Offer **Install** and **No**, with **No** focused. Explain that eligibility will be checked again. On exit `1`, also warn that some selections need review and independent eligible apps can still proceed.
 5. Only explicit **Install** sends the same array once more with `--apply`. The installer performs fresh checks and owns all transactions. Show its results and diagnostics directly. No automatic retry.
 
-Compare the current catalog with the original before each handoff. If the catalog changed or became unreadable, stop and ask the user to reopen the menu. Never silently rebuild the selection against new defaults or sources.
+Compare the current catalog with the original before each handoff. Pass the original compact JSON in `DOTFILES_REVIEWED_CATALOG` for that installer process so the installer can compare its own snapshot as well. If the catalog changed or became unreadable, stop and ask the user to reopen the menu. Never silently rebuild the selection against new defaults or sources.
 
 | Outcome | Menu exit and behavior |
 |---|---|
@@ -65,10 +65,10 @@ Keep dialog output separate from diagnostics and installer input. For example, t
 
 ```bash
 # Preview the checked IDs.
-printf '%s\n' "$selection" | bash scripts/app-installer.sh
+printf '%s\n' "$selection" | DOTFILES_REVIEWED_CATALOG="$catalog" bash scripts/app-installer.sh
 
 # Only after an explicit Install and a fresh catalog comparison.
-printf '%s\n' "$selection" | bash scripts/app-installer.sh --apply
+printf '%s\n' "$selection" | DOTFILES_REVIEWED_CATALOG="$catalog" bash scripts/app-installer.sh --apply
 ```
 
 ## Testing strategy and success criteria
