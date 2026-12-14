@@ -37,27 +37,34 @@ pipx_home() {
     printf '%s\n' "$root"
 }
 
-go_bin() {
+# Populate go_bin's saved_bin and saved_path from literal KEY=value lines.
+# Running go env to read them can initialize telemetry.
+read_go_paths() {
     local base=${XDG_CONFIG_HOME:-${HOME:+$HOME/.config}}
-    local config=${GOENV:-${base:+$base/go/env}}
-    local line saved_bin='' saved_path='' bin path
-    # go env can initialize telemetry. Its user file contains literal KEY=value
-    # lines. An exported value wins over the saved one for that same key.
-    if [[ ! ${GOBIN:-} && $config != off ]]; then
-        [[ $config == /* ]] || return 1
-        if ! confirmed_missing "$config"; then
-            [[ -f $config && -r $config ]] || return 1
-            while IFS= read -r line || [[ $line ]]; do
-                case $line in
-                    GOBIN=*) saved_bin=${line#*=} ;;
-                    GOPATH=*) saved_path=${line#*=} ;;
-                esac
-            done <"$config" || return 1
-        fi
-    fi
+    local config=${GOENV:-${base:+$base/go/env}} line
+    [[ $config != off ]] || return 0
+    [[ $config == /* ]] || return 1
+    if confirmed_missing "$config"; then return 0; fi
+    [[ -f $config && -r $config ]] || return 1
+    while IFS= read -r line || [[ $line ]]; do
+        case $line in
+            GOBIN=*) saved_bin=${line#*=} ;;
+            GOPATH=*) saved_path=${line#*=} ;;
+        esac
+    done <"$config" || return 1
+}
+
+go_bin() {
+    local saved_bin='' saved_path='' bin path
+    # An exported value overrides only its own key. A saved GOBIN still
+    # takes precedence over an exported GOPATH.
+    if [[ ! ${GOBIN:-} ]]; then read_go_paths || return 1; fi
     bin=${GOBIN:-$saved_bin}
-    path=${GOPATH:-${saved_path:-${HOME:+$HOME/go}}}
-    if [[ ! $bin && $path == /* ]]; then bin=${path%%:*}/bin; fi
+    if [[ ! $bin ]]; then
+        path=${GOPATH:-${saved_path:-${HOME:+$HOME/go}}}
+        [[ $path == /* ]] || return 1
+        bin=${path%%:*}/bin
+    fi
     [[ $bin == /* && $bin != *[[:cntrl:]]* ]] || return 1
     printf '%s\n' "$bin"
 }

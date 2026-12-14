@@ -5,30 +5,21 @@ def copy($source; $match):
 def unchecked($source; $reason):
   {source: $source, reason: $reason};
 
-def inventory($name; valid):
+def inventory($name):
   if . == null then {rows: [], error: "\($name) inventory unavailable"}
-  else
-    split("\n") | map(split("\t")) as $rows
-    | ($rows | map(select(length == 2 and valid))) as $valid
-    | {rows: ($valid | unique)}
-    | if $valid != $rows then .error = "malformed \($name) inventory" else . end
+  else {rows: (split("\n") | map(split("\t")))}
   end;
-
-def flatpak_inventory:
-  if . != null then split("\n") | map(split("\t")) end;
 
 def flatpaks($inv; $preferred):
   ("system", "user") as $scope
-  | .scope = $scope
-  | . as $expected
+  | (. + {$scope}) as $expected
   | $inv[$scope] as $list
-  | if $list == null then unchecked($expected; "Flatpak inventory unavailable")
-    else $list[] | select(.[0] == $expected.appId)
-      | if length != 3 then unchecked($expected; "cannot verify Flatpak deployment")
-        else ($expected + {remote: .[1]}) as $actual
-        | copy($actual; if $actual == $preferred then "preferred" else "other" end) + {ref: .[2]}
-        end
-    end;
+  | (if $list.error then unchecked($expected; $list.error) else empty end),
+    ($list.rows[] | select(.[0] == $expected.appId)
+     | if length != 3 then unchecked($expected; "cannot verify Flatpak deployment")
+       else ($expected + {remote: .[1]}) as $actual
+         | copy($actual; if $actual == $preferred then "preferred" else "other" end) + {ref: .[2]}
+       end);
 
 # Read only DNF5's generated NEVRA -> from_repo entries. An unfamiliar layout
 # leaves origins unknown without discarding the installed RPM inventory.
@@ -47,8 +38,10 @@ def valid_rpm:
 
 def rpm_inventory:
   (.origins | rpm_origins) as $origins
-  | .rpm | inventory("RPM"; valid_rpm)
-  | .rows |= map({package: .[0], repo: $origins[.[1]]});
+  | .rpm | inventory("RPM")
+  | (.rows | map(select(length == 2 and valid_rpm))) as $valid
+  | if $valid != .rows then .error = "malformed RPM inventory" end
+  | .rows = ($valid | unique | map({package: .[0], repo: $origins[.[1]]}));
 
 def repo_matches($required; $actual):
   $required == null or $required == $actual or
@@ -112,9 +105,12 @@ def managed($list; $preferred):
 def combine_paths:
   min_by(.source.type == "file") + {paths: ([.[].paths[]] | unique), problems: ([.[].problems[]] | unique)};
 
+# A source can have multiple pipx environments or Flatpak refs.
+def installation_key: [.source, .venv, .ref];
+
 def merge_copies:
   [.[] | select(.source.type == "dnf")] as $rpms
-  | group_by(.identity // [.source,.venv,.ref])
+  | group_by(.identity // installation_key)
   | map([.[] | .owner | select(. != "" and . != null)] as $owners
         | ($rpms | map(select(.source.package | IN($owners[]))) | first) as $rpm
         | combine_paths | del(.identity, .owner)
@@ -122,7 +118,7 @@ def merge_copies:
           elif $rpms != [] and ($owners | index("?")) then
             unchecked(.source; "RPM ownership unknown")
           else . end)
-  | group_by([.source,.venv,.ref])
+  | group_by(installation_key)
   | map((if .[0].reason or .[0].source.type == "go" then .[] else combine_paths end)
         | del(.venv));
 
@@ -182,7 +178,7 @@ def terminal:
 
 .[0] as $catalog
 | (.[1:] | add // {}) as $raw
-| {system: ($raw.system | flatpak_inventory), user: ($raw.user | flatpak_inventory),
+| {system: ($raw.system | inventory("Flatpak")), user: ($raw.user | inventory("Flatpak")),
    rpm: ($raw | rpm_inventory), files: $raw.files, cargo: $raw.cargo, npm: $raw.npm, pipx: $raw.pipx} as $inv
 | {apps: ($catalog.apps | map(row($inv)))}
 | (if $mode == "json" then . else terminal end),

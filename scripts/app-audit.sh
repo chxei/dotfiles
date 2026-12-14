@@ -40,7 +40,8 @@ probe() {
 # `flatpak list` can initialize repositories and caches, and can silently
 # return an empty list on access errors. Inspect only active app deployments.
 flatpak_origin() {
-    local active=$1 remote commit LC_ALL=C
+    local branch=$1 active=$1/active remote commit LC_ALL=C
+    [[ -r $branch && -x $branch && ${branch##*/} =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] || return 1
     [[ -L $active && -r $active && -x $active && -f $active/deploy && ! -L $active/deploy ]] || return 1
     # The Flatpak deploy GVariant begins with two NUL-terminated strings.
     # Require the recorded commit to identify this very deployment.
@@ -53,39 +54,44 @@ flatpak_origin() {
     printf '%s\n' "$remote"
 }
 
+# An ID alone marks incomplete evidence without discarding other refs.
+flatpak_deployments() {
+    local dir=$1 id=${1##*/} arch branch remote seen=0
+    if [[ ! -d $dir ]] && confirmed_missing "$dir"; then return 0; fi
+    for arch in "$dir"/*; do
+        [[ $arch != "$dir/current" ]] || continue
+        if [[ ! -d $arch || ! -r $arch || ! -x $arch || ! ${arch##*/} =~ ^[a-zA-Z0-9_]+$ ]]; then
+            printf '%s\n' "$id"
+            continue
+        fi
+        for branch in "$arch"/*; do
+            seen=1
+            if remote=$(flatpak_origin "$branch"); then
+                printf '%s\t%s\t%s\n' "$id" "$remote" "app/$id/${arch##*/}/${branch##*/}"
+            else
+                printf '%s\n' "$id"
+            fi
+        done
+    done
+    if (( ! seen )); then printf '%s\n' "$id"; fi
+}
+
 flatpak_inventory() {
-    local root dir ids id arch branch remote seen LC_ALL=C
+    local root dir ids id LC_ALL=C
     root=$(flatpak_root "$1") || return 1
     for dir in "$root" "$root/app"; do
-        if [[ ! -d $dir ]]; then confirmed_missing "$dir"; return; fi
+        if [[ ! -d $dir ]]; then
+            confirmed_missing "$dir"
+            return
+        fi
         [[ -r $dir && -x $dir ]] || return 1
     done
     ids=$(jq -r '[.apps[] | (.preferred, .fallbacks[]?, .alternatives[])
         | select(.type=="flatpak") | .appId] | unique[]' <<<"$catalog") || return 1
-    # probe runs this function in a subshell. A row containing only an ID
-    # marks incomplete evidence for that app without discarding other refs.
+    # probe confines nullglob to this inventory's subshell.
     shopt -s nullglob
     while IFS= read -r id; do
-        dir=$root/app/$id
-        if [[ ! -d $dir ]] && confirmed_missing "$dir"; then continue; fi
-        seen=0
-        for arch in "$dir"/*; do
-            [[ $arch != "$dir/current" ]] || continue
-            if [[ ! -d $arch || ! -r $arch || ! -x $arch || ! ${arch##*/} =~ ^[a-zA-Z0-9_]+$ ]]; then
-                printf '%s\n' "$id"
-                continue
-            fi
-            for branch in "$arch"/*; do
-                seen=1
-                if [[ -r $branch && -x $branch && ${branch##*/} =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] &&
-                    remote=$(flatpak_origin "$branch/active"); then
-                    printf '%s\t%s\t%s\n' "$id" "$remote" "app/$id/${arch##*/}/${branch##*/}"
-                else
-                    printf '%s\n' "$id"
-                fi
-            done
-        done
-        if (( ! seen )); then printf '%s\n' "$id"; fi
+        flatpak_deployments "$root/app/$id"
     done <<<"$ids"
 }
 
