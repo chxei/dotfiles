@@ -102,4 +102,55 @@ reject '' --defaults
 mv bin/disabled bin/jq
 jq 'del(.apps[-1].name)' small.json >"$catalog"
 reject '["demo"]'
+
+# Exercise real copies and failures in both Flatpak scopes.
+cp small.json "$catalog"
+USER_APPS=$'org.demo.Test\tother'
+preview 1 '["demo"]'
+grep -Eq 'skip.*review.*duplicate' out && grep -q 'user other org.demo.Test' out ||
+    fail 'duplicate installations require review'
+SYSTEM=''
+preview 0 '["demo"]'
+grep -Eq 'skip.*different-source' out || fail 'different source alone'
+USER_APPS='bad inventory'
+preview 1 '["demo"]'
+grep -Eq 'review' out && grep -q 'malformed Flatpak inventory' out ||
+    fail 'incomplete inventory'
+USER_APPS=''
+
+# Inject faults only into this copy of the audit, after capturing valid rows.
+env -i PATH="$work/bin" HOME="$work/home" bash project/scripts/app-audit.sh --json >valid.json
+mv project/scripts/app-audit.sh real-audit
+cat >project/scripts/app-audit.sh <<'SH'
+[[ $# == 1 && $1 == --json ]] || exit 2
+if [[ -f ../change ]]; then printf '%s\n' "$(<../change)" >apps.json; fi
+printf '%s\n' "$(<../report)"
+exit "$(<../status)"
+SH
+echo 0 >status
+for bad in '' 'bad' '{"apps":null}' '{"apps":[]} {}'; do
+    echo "$bad" >report
+    preview 2 '["demo"]'
+done
+cp valid.json report
+for status in 2 42; do
+    echo "$status" >status
+    preview 2 '["demo"]'
+done
+echo 1 >status
+for mutation in 'del(.apps[0])' '.apps += [.apps[0]]' '.apps[0].name="wrong"' \
+    '.apps[0].default=false' '.apps[0].preferred.remote="changed"' 'del(.apps[0].copies)' \
+    '.apps[0].status="unknown"' '.apps[0].findings=["broken"]' '.apps[0].unchecked=null' \
+    '.apps[0].copies=[{}]' '.apps[0].unchecked=[{"source":{},"reason":"gap"}]'; do
+    jq "$mutation" valid.json >report
+    preview 1 '["demo","krokiet"]'
+    grep -Eq '^Renamed .*review' out && grep -Eq '^Second .*would install' out ||
+        fail "inconsistent evidence: $mutation"
+    preview 0 '["krokiet"]'
+done
+jq '.apps[0].alternatives = [{"type":"dnf","package":"test"}]' small.json >change
+cp valid.json report
+preview 2 '["demo"]'
+grep -q 'catalog changed' err || fail 'catalog drift'
+mv real-audit project/scripts/app-audit.sh
 echo 'Installer preview checks passed'

@@ -18,7 +18,7 @@ The catalog, audit and initial installer suites and both installer syntax checks
 
 **Dependencies** — 1. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
-- [ ] Check the audit exit before parsing a single report. Handle exits 0 and 1 by selected row. Reject unusable reports as fatal. Skip any copy. Report review findings, unknown status and missing, conflicting or malformed rows without suppressing unrelated eligible selections.
+- [x] Check the audit exit before parsing a single report. Handle exits 0 and 1 by selected row. Reject unusable reports as fatal. Skip any copy. Report review findings, unknown status and missing, conflicting or malformed rows without suppressing unrelated eligible selections.
 - [ ] Show required repositories, scopes, manager targets, download details, conditional fallbacks in order and locally visible blockers. Label deferred remote checks. No locks, staging, privilege requests, selection files, transaction simulation or network in preview.
 - [ ] **Verify** two identical previews of the [handoff fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) with all prerequisites. Expect eight proposals and 21 skips for defaults, seven skips when selecting the seven different sources, and unchanged inputs. Exercise exits 0, 1 and 2, legacy GTK, duplicate, dangling link, unknown origin, unavailable mount and a failed unrelated probe.
 
