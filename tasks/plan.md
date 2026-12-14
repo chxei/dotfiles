@@ -11,7 +11,7 @@ The [previous plan](catalog-v1/plan.md) and [completed checklist](catalog-v1/tod
 | Change | Expected result |
 |---|---|
 | Replace the Czkawka default and separate Krokiet file record | One Krokiet default with Cargo first, the latest stable GitHub binary as the only fallback and the old GTK Flatpak for detection. |
-| Add Fedora OpenJDK with JMODs | One opt-in for `java-latest-openjdk-jmods`. Check the matching development tools and runtime. GraalVM and JDK 11 stay detection-only. |
+| Add Fedora OpenJDK with JMODs | One opt-in for `java-latest-openjdk-jmods`. DNF resolves the dependencies. GraalVM and JDK 11 stay detection-only. |
 | Preserve the remaining entries | 29 defaults (15 DNF, 12 system Flathub, 2 Cargo), 27 opt-ins and 13 detection-only entries. |
 
 ## Design
@@ -28,7 +28,7 @@ The [checklist](todo.md) contains acceptance criteria, files and verification fo
 | Tasks | Deliverable | Review |
 |---|---|---|
 | [1–3](todo.md#task-1-validate-approved-fallbacks) | Validate fallbacks, replace the GTK default, add Fedora OpenJDK with JMODs. | Compare the exact changes with the original inventory. |
-| [4–6](todo.md#task-4-report-flatpak-installations) | Produce both reports for Flatpaks, RPMs and JDK components. | Compare complete, incomplete and fatal runs. Check origin and version handling. |
+| [4–6](todo.md#task-4-report-flatpak-installations) | Produce both reports for Flatpaks and RPMs. | Compare complete, incomplete and fatal runs. Check package names and repository origins. |
 | [7–8](todo.md#task-7-check-local-files-and-download-targets) | Detect standalone files, download targets, Cargo and Go tools. | Inspect duplicate handling, missing mounts and Krokiet migration evidence. |
 | [9–10](todo.md#task-9-recognize-npm-and-pipx-installations) | Cover npm and pipx, then verify the full inventory offline. | Review all 69 rows, repeatability and the installer handoff. |
 
@@ -41,7 +41,7 @@ Tasks 2 and 3 share catalog and test files. Apply them in order. After Task 4, R
 | A failed check looks like an empty inventory | Keep usable evidence. Report `unknown` without positive evidence and include each failed check in `unchecked`. Exit 1 for an incomplete report. |
 | Old package history or a matching command name misidentifies a source | Match installed builds to local origin metadata, exact Flatpak IDs in both scopes and manager-specific package identifiers. Treat uncertain attribution as unresolved. |
 | A launcher looks like a second installation | Use file identity and package ownership. Keep independent copies even when their contents match. |
-| A detection source becomes executable by accident | Test that a fallback must be explicitly listed. The audit never executes a source. Keep the JDK restricted to Fedora and updates without fallback. |
+| A detection source becomes executable by accident | Test that a fallback must be explicitly listed. The audit never executes a source. |
 
 ## Verification
 

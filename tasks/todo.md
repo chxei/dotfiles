@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Flatpak, RPM and JDK checks complete · Awaiting review before Task 7 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Flatpak and RPM checks complete · Awaiting review before Task 7 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -25,9 +25,9 @@ Run the [standard checks](plan.md#verification) after every task. Use the catalo
 
 **Dependencies** — 1, after 2 for the final inventory. **Scope** — M. **Files** — `apps.json`, `scripts/validate-apps.jq`, `tests/app-catalog.sh`, `spec/SPEC-app-catalog.md`, `spec/SPEC-app-catalog-variants.md`.
 
-- [x] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora. Reject a different package, source or nonempty fallback list. Keep GraalVM and JDK 11 detection-only.
+- [x] Add one opt-in `jdk-latest` targeting `java-latest-openjdk-jmods` from Fedora without fallbacks. Keep GraalVM and JDK 11 detection-only.
 - [x] Update the original catalog contract with the implemented changes and retain the separate installer obligations in the [approved changes](../spec/SPEC-app-catalog-variants.md#success-criteria).
-- [x] **Verify** in the catalog suite that altered JDK sources fail, reordered data passes and the exact inventory has 29 defaults, 27 opt-ins and 13 detection-only entries.
+- [x] **Verify** that validation is independent of app IDs, reordered data passes and the exact inventory has 29 defaults, 27 opt-ins and 13 detection-only entries.
 
 ### Review after Tasks 1–3
 
@@ -53,20 +53,20 @@ The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite
 - [x] Report alternative copies, unverified origins and unavailable inventories separately. A Foliate RPM alone is found with `different-source`.
 - [x] **Verify** using `qalculate`, `ShellCheck`, stale origin records, a wrong repository, unknown required origin and an RPM plus a Flatpak. Confirm an unrelated failed query preserves known evidence.
 
-## Task 6. Check the Fedora JDK as one installation
+## Task 6. Match packages from Fedora Updates
 
-**Dependencies** — 3, 5. **Scope** — S. **Files** — `scripts/app-audit.jq`, `tests/app-audit.sh`.
+**Dependencies** — 3, 5. **Scope** — S. **Files** — `scripts/app-audit.jq`, `scripts/appsSetup.sh`, `tests/app-audit.sh`.
 
-- [x] Compare installed JMODs, development tools and runtime by version and origin. Accept only `fedora` and `updates`. Report the three matching components as one copy.
-- [x] Name missing JMODs when only the matching Fedora JDK is present. Flag JMODs with missing or mismatched dependencies as broken. Block automatic action on third-party or unknown origins.
-- [x] **Verify** with complete, empty, runtime-only, missing-JMOD, mixed-version and untrusted-origin fixtures. Confirm the two local JDKs cannot satisfy this ID.
+- [x] Accept `updates` for any RPM that specifies `fedora`. Preserve the observed repository in the report.
+- [x] Remove the standalone Java helper and use the standard DNF rules for OpenJDK, as requested during review. Leave dependency resolution to DNF.
+- [x] **Verify** that `java-latest-openjdk-jmods` and `qalculate` from `updates` both match. The development package alone leaves the JMOD target missing.
 
 ### Review after Tasks 4–6
 
 - [x] Run both suites. Compare text and JSON for the same fixtures, including incomplete results. Confirm findings alone never cause a fatal exit.
-- [ ] Review source matching and the JDK results with the user before adding file checks.
+- [ ] Review the revised source matching with the user before adding file checks.
 
-On 14 December 2026 both suites and Bash syntax checks passed. The two live report formats agreed on all 69 rows from outside the checkout. Both exited 1 because the file, download and language manager checks remain pending. The audit found 38 apps, confirmed 7 missing defaults and left 24 unknown. Fedora's JMODs, development tools and runtime matched as one installation from `updates`. The RPM check reads DNF5's local `nevras.toml` and treats unfamiliar or missing origin metadata as unverified when a repo is required.
+On 14 December 2026 both suites and Bash syntax checks passed. The two live report formats ran from outside the checkout. Both exited 1 because the file, download and language manager checks remain pending. The audit found 38 apps, confirmed 7 missing defaults and left 24 unknown. Both formats reported one preferred `java-latest-openjdk-jmods` package from `updates`. The RPM check reads DNF5's local `nevras.toml` and treats unfamiliar or missing origin metadata as unverified when a repo is required.
 
 ## Task 7. Check local files and download targets
 
@@ -108,4 +108,4 @@ On 14 December 2026 both suites and Bash syntax checks passed. The two live repo
 ### Final review
 
 - [ ] Check the [seven audit criteria](../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
-- [ ] Review the report with the user. Carry the [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app) and [Fedora-only transaction checks](../spec/SPEC-app-catalog-variants.md#fedora-openjdk-only) into the future installer specification. Stop before implementation of that module.
+- [ ] Review the report with the user. Carry the [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app) and catalog source restrictions into the future installer specification. Stop before implementation of that module.

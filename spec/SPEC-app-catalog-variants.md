@@ -48,9 +48,9 @@ The installer resolves the exact asset and its published SHA-256 digest from the
 }
 ```
 
-## Fedora OpenJDK only
+## Fedora OpenJDK
 
-Add one opt-in developer tool, `jdk-latest`. Keep GraalVM and JDK 11 as separate detection-only records. Neither can satisfy this selection or be installed. The JDK overrides the general source priority and fallback rules.
+List `jdk-latest` as an ordinary DNF opt-in with Fedora as its only source. Keep GraalVM and JDK 11 as separate detection-only records.
 
 ```json
 {
@@ -62,27 +62,17 @@ Add one opt-in developer tool, `jdk-latest`. Keep GraalVM and JDK 11 as separate
 }
 ```
 
-Require both `java-latest-openjdk-devel` and `java-latest-openjdk-jmods` in one selection. On Fedora 45, the JMOD package requires the exact matching development package, which supplies `javac` and requires the matching runtime. Using `java-latest-openjdk-jmods` as the single DNF target brings in all three. Verify the matching packages after installation.
-
-Use the newest available build. Restrict the entire transaction to the official `fedora` and `updates` repositories with package signature checks enabled. When the selected target is missing, the future installer uses the same command for a fresh installation or to add JMODs to a matching Fedora JDK.
-
-```bash
-sudo dnf5 --refresh --best --repo=fedora,updates --setopt=install_weak_deps=False \
-    '--setopt=*.skip_if_unavailable=False' '--setopt=*.pkg_gpgcheck=True' \
-    install java-latest-openjdk-jmods
-```
-
-Stop and report any failure. Never fall back to an older JDK, a third-party repository, SDKMAN, a standalone RPM or a download. The [legacy Java helper](../scripts/appsSetup.sh#L46) explicitly requests the runtime and `jmods` with unrestricted repositories. Exclude that path from the new workflow. Leave existing JDKs and Java alternatives untouched.
+The unversioned package name tracks Fedora's latest OpenJDK. On Fedora 45, DNF resolves the matching development tools and runtime as dependencies of `java-latest-openjdk-jmods`.
 
 ## Success criteria
 
-The catalog checks cover source roles, ID resolution, inventory and restrictions. The future installer must test actual attempts, transaction counts and repository isolation in items 3 and 5.
+The catalog checks cover source roles, ID resolution and inventory. The future installer must test actual attempts, transaction counts and repository restrictions for all applicable sources.
 
 1. Exactly one default replaces the former two records. Selecting either or both IDs yields one Krokiet choice. All unrelated IDs, defaults and sources remain unchanged.
 2. The offline catalog checks cover valid ordered fallbacks, malformed sources, duplicate targets and attempts to turn detection-only entries into installable apps. Records without `fallbacks` retain their existing behavior.
 3. The [audit handoff](SPEC-app-audit.md#one-installation-per-app) applies to every variant. The future installer skips existing copies, stops at the first success and advances only after a confirmed clean failure. A legacy Czkawka installation requires migration review.
 4. After both changes, the inventory has **69 apps** with **29 defaults** (15 DNF, 12 system Flathub, 2 Cargo), **27 opt-ins** and **13 detection-only** entries. Only `jdk-latest` is installable among the JDKs.
-5. Test a fresh install, a matching Fedora development package missing only JMODs and a complete installation. Expect one transaction for each of the first two cases and none for the last. Require matching JMODs, development tools and runtime. Reject any other source or nonempty fallback list. Verify that a newer third-party package cannot win and a dependency available only outside Fedora makes the transaction fail without retrying elsewhere.
+5. The inventory test confirms that `jdk-latest` selects `java-latest-openjdk-jmods` from Fedora without fallbacks. Validation, auditing and installation follow the same rules for every DNF entry.
 
 ## Boundaries
 

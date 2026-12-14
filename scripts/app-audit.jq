@@ -46,10 +46,11 @@ def valid_rpm:
 def rpm_inventory:
   (.origins | rpm_origins) as $origins
   | .rpm | inventory("RPM"; valid_rpm)
-  | .rows |= map({package: .[0], build: .[1][(.[0]|length)+1:], repo: $origins[.[1]]});
+  | .rows |= map({package: .[0], repo: $origins[.[1]]});
 
 def repo_matches($required; $actual):
   $required == null or $required == $actual or
+  ($required == "fedora" and $actual == "updates") or
   (($required | IN("rpmfusion-free","rpmfusion-nonfree")) and $actual == $required + "-updates");
 
 def rpm_source:
@@ -66,38 +67,10 @@ def rpms($list; $preferred):
          copy($source; "preferred")
        else copy($source; "other") end);
 
-# JMODs are the requested target. The runtime and compiler are its dependencies,
-# so their presence alone doesn't satisfy the selection or create extra copies.
-def jdk($list):
-  . as $target
-  | ["java-latest-openjdk-devel", "java-latest-openjdk"] as $deps
-  | ($list.rows | map(select(.package | IN($target.package, $deps[])))) as $parts
-  | ($parts | INDEX(.package)) as $packages
-  | $packages[$target.package] as $mods
-  | ($parts | map(select(.repo != null and (.repo | IN("fedora","updates") | not))) | first) as $foreign
-  | (if ($parts | length) != ($packages | length) then "multiple builds of a JDK component"
-     else $list.error end) as $gap
-  | (if $gap then unchecked($target; $gap) else empty end),
-    ($parts[] | select(.repo == null) | unchecked(rpm_source; "installed RPM origin unknown")),
-    (if $mods or $foreign then
-       copy(($foreign // $mods | rpm_source);
-         if $foreign then "other"
-         elif $gap or any($parts[]; .repo == null) then "unverified"
-         else "preferred" end)
-       | if $mods and ($gap | not) then
-           .problems = [$deps[] as $dep |
-             if $packages[$dep] == null then "missing \($dep)"
-             elif $packages[$dep].build != $mods.build then "build mismatch for \($dep)"
-             else empty end]
-         else . end
-     else empty end);
-
 def row($inv):
-  .id as $id
-  | .preferred as $preferred
+  .preferred as $preferred
   | [(.preferred, .fallbacks[]?, .alternatives[])
      | if .type == "flatpak" then flatpaks($inv; $preferred)
-       elif $id == "jdk-latest" and . == $preferred then jdk($inv.rpm)
        elif .type == "dnf" then rpms($inv.rpm; $preferred)
        else unchecked(.; "check not yet implemented") end] as $evidence
   | ($evidence | map(select(has("match"))) | unique

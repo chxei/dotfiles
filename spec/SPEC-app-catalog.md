@@ -10,7 +10,7 @@ The catalog records what I want. The audit reports what is present. A local inst
 
 ## Installation source priority
 
-Choose the first source that supports the features required on this workstation. Apply the same order to default and opt-in apps, with one [Fedora-only exception for OpenJDK](SPEC-app-catalog-variants.md#fedora-openjdk-only).
+Choose the first source that supports the features required on this workstation. Apply the same order to default and opt-in apps.
 
 | Priority | Source | When to use it |
 |---|---|---|
@@ -42,7 +42,7 @@ The 29 defaults come from the active entries in [`apps.sh`](../apps.sh) at Git r
 | Other apps identified in the audit | Offer CPU-X, Hardware Probe, Beekeeper Studio and ProtonUp-Qt as opt-ins. Keep Thorium, Z-Library, Helium and Mornye detection-only until a suitable source is verified. |
 | Pending compatibility checks | Keep FreeFileSync, Postman, Zoom, Ungoogled Chromium, DataGrip and IntelliJ IDEA detection-only. Their local executables identify the apps. Other formats may be recognized during an audit but cannot be selected for installation. |
 | Developer tools | Offer VS Code, Antigravity, ChatGPT, Codex CLI, Angular CLI, cod, zoxide, 7zz, ADB, pipx, Poetry and tidal-dl as opt-ins. Keep Cursor Agent detection-only. |
-| Java | Offer `jdk-latest` with JMODs as one opt-in. Fedora 45's `java-latest-openjdk-jmods` requires the matching development tools and runtime. Restrict the whole DNF transaction to signed packages from `fedora` and `updates`, with no fallback. GraalVM and JDK 11 remain detection-only. |
+| Java | Offer [latest OpenJDK with JMODs](SPEC-app-catalog-variants.md#fedora-openjdk) as one opt-in from Fedora with no fallback. DNF resolves its dependencies. GraalVM and JDK 11 remain detection-only. |
 
 When no verified installation method is available, use a local file as the preferred source. Listing a repository does not certify availability or authorize trusting its current configuration. Require package signature verification for vendor repositories. The inspected `antigravity-rpm` configuration had `gpgcheck=0` and needs correction before installation.
 
@@ -137,7 +137,7 @@ Use Bash and jq with temporary fixtures. Cover every source type and each failur
 6. Assert the exact system Flathub IDs for Foliate and Joplin and the six packaged replacements above. No installable source requires the Joplin COPR. Accept legacy paths as `file` evidence. A file-only entry cannot be selected by default.
 7. Review source choices against the priority table. Test that KeePassXC retains its Fedora source while the saved launcher requires the host executable. A Flathub listing alone must never change the selected source. Keep compatibility checks outside the offline validator.
 8. Test a latest-release `appimage` download and a COPR repository as valid tier 6 sources. Reject an explicit `.AppImage` asset or target path labelled as another format, regardless of extension case. During catalog review, confirm that each tier 6 choice lacks a suitable higher-priority source.
-9. Validate ordered fallbacks with the same rules as preferred sources. Reject duplicate targets, invalid fallback lists and attempts to install a detection-only app. Check the exact Krokiet fallback and Fedora JDK policy.
+9. Validate ordered fallbacks with the same rules as preferred sources. Reject duplicate targets, invalid fallback lists and attempts to install a detection-only app. Check the chosen packages and Krokiet fallback in the inventory tests. Apply the same schema to every app ID.
 
 ## Boundaries
 

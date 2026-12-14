@@ -251,15 +251,10 @@ jq -e '
     and $apps.graalvm.preferred.path != $apps["jdk-11"].preferred.path
 ' apps.json >/dev/null || fail "developer tools"
 
-jdk=$(jq -c '{apps: [.apps[] | select(.id == "jdk-latest")]}' apps.json)
-jq '.apps[0].fallbacks = []' <<<"$jdk" | validate
-reject 'jdk-latest' '.apps[0].preferred.repo = "vendor"' "$jdk"
-reject 'jdk-latest' 'del(.apps[0].preferred.repo)' "$jdk"
-reject 'jdk-latest' '.apps[0].preferred.package = "java-latest-openjdk-devel"' "$jdk"
-reject 'jdk-latest' '.apps[0].preferred = {type:"cargo", package:"jdk"}' "$jdk"
-reject 'jdk-latest' '.apps[0].fallbacks = [{type:"dnf", package:"java-25-openjdk-devel"}]' "$jdk"
-reject 'detection-only' '.apps[0].id = "jdk-11"' "$jdk"
-reject 'detection-only' '.apps[0].id = "graalvm"' "$jdk"
+# Catalog IDs must not impose extra schema rules on an otherwise valid entry.
+for id in jdk-latest jdk-11 graalvm; do
+    jq --arg id "$id" '.apps[0].id = $id' <<<"$variants" | validate
+done
 
 # Reproduce a fresh checkout without package managers, a populated home or mounted data.
 work=$(mktemp -d)

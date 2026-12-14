@@ -71,17 +71,13 @@ The future installer consumes a fresh report by canonical ID. Deduplicate select
 
 For example, if Cargo installs Krokiet successfully, skip the GitHub lookup. If Cargo fails cleanly and a fresh audit confirms absence, the installer may resolve and verify the latest stable binary once. A rerun that finds either copy makes zero attempts.
 
-**[Fedora OpenJDK with JMODs](SPEC-app-catalog-variants.md#fedora-openjdk-only) has no fallback.** Report one `jdk-latest` row. Check `java-latest-openjdk-jmods`, `java-latest-openjdk-devel` and the matching `java-latest-openjdk` runtime as components of one installation. Check their installed versions and origins offline. Only `fedora` and `updates` qualify. A different origin is `other` and an unknown origin is `unverified`. Both block automatic installation.
-
-When the Fedora tools and runtime are present but JMODs are absent, report the target as `missing` and name the missing JMOD package. The installer can add it to the matching JDK. If JMODs are present with missing or mismatched dependencies, report `found` with `broken` and stop for review. GraalVM and JDK 11 remain separate detection-only entries.
-
 ## Evidence rules
 
 Inspect the preferred source, every approved fallback and every detection alternative, even after a match. Restrict discovery to catalog identities and the current user's and system's relevant inventories. A package listing in a remote repository, a similar name or a command on `PATH` alone cannot establish installation.
 
 | Source | Local evidence and comparison |
 |---|---|
-| DNF | Match the exact installed RPM name, preserving case. Compare a required `repo` against the recorded origin of the installed build only. Accept the corresponding RPM Fusion updates channel for the same free or nonfree family. With no required repo, match by package and display any known origin. An unknown required origin leaves the package found with an unverified match. Ignore old transaction records. |
+| DNF | Match the exact installed RPM name, preserving case. Compare a required `repo` against the recorded origin of the installed build only. Accept `updates` for `fedora` and the corresponding RPM Fusion updates channel for the same free or nonfree family. With no required repo, match by package and display any known origin. An unknown required origin leaves the package found with an unverified match. Ignore old transaction records. |
 | Flatpak | Look up each exact app ID in both system and user installations. Exclude runtimes. Compare scope and origin with the catalog. A user copy of a system preference or a different remote is another source. System and user copies count separately. |
 | npm, pipx, Cargo, Go | Check global npm packages, the user's pipx environments, Cargo installation records and Go executable build metadata respectively. Match the exact manager and package, using the validator's pipx name normalization. Recognize the `bottom` crate even though its command is `btm`. Keep the full Go package path. |
 | File | Check only the recorded path under `home` (`$HOME`), `opt` (`/opt`) or `data-bin` (`/run/media/chxei/data/bin`). Verify the [data mount](../scripts/fstab-add-data-mountpoint) is available before judging paths under it. A leftover directory alone proves nothing. |
@@ -129,7 +125,7 @@ bash tests/app-audit.sh
 4. **Identity.** A Krokiet binary alone satisfies the former Czkawka selection. Test Cargo alone, legacy GTK alone, both frontends, neither and an inaccessible data drive. Expect one row in each case. Test `qalculate`, `ShellCheck`, Cargo's `bottom`, scoped npm names, normalized pipx names and exact Go paths. A packaged alternative cannot make a detection-only app installable.
 5. **Failures.** Simulate Poetry and tidal-dl launchers with missing Python interpreters, a dangling symlink, an inaccessible directory, a failed manager and an unmounted drive. Verify the distinction between broken, missing and unknown, including the two Joplin cases above. Exercise all four download formats without fetching anything.
 6. **Repeatability and safety.** Compare terminal and JSON results and all three exit codes. Run twice from different working directories with a temporary home, controlled tool paths and no network. Fail on unexpected writes, app launches or installer calls. Verify unchanged catalog, checkout and fixture contents.
-7. **JDK.** Test a matching Fedora JDK with JMODs as one complete installation. Cover missing JMODs, mismatched builds, missing development tools, both official repositories, a third-party origin and an unknown origin. A runtime alone, GraalVM or JDK 11 cannot satisfy `jdk-latest`.
+7. **Fedora packages.** Verify that two unrelated packages from `updates` satisfy a `fedora` source. Check only the requested RPM. An installed dependency alone cannot satisfy the selection.
 
 ## Boundaries
 
