@@ -67,6 +67,8 @@ inspect_file() {
                 else
                     error='cannot inspect interpreter'
                 fi
+            elif [[ ! -f $interpreter || ! -x $interpreter ]]; then
+                problem="interpreter not executable $interpreter"
             fi
         fi
     fi
@@ -193,15 +195,8 @@ collect_npm() {
 # pipx list creates logs and can initialize directories. Read the environment
 # records instead, including suffixed installations of the same distribution.
 collect_pipx() {
-    local root=${PIPX_HOME:-} dir metadata records package bin
-    if [[ ! $root ]]; then
-        if [[ ${HOME:-} == /* && -d $HOME/.local/pipx ]]; then
-            root=$HOME/.local/pipx
-        else
-            root=${XDG_DATA_HOME:-${HOME:+$HOME/.local/share}}
-            root=${root:+$root/pipx}
-        fi
-    fi
+    local root dir metadata records package bin
+    root=$(pipx_home) || return 2
     if [[ $root == /* ]] && confirmed_missing "$root"; then
         echo '{"pipx":[]}'
         return

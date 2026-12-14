@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-npm complete, pipx pending · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+npm and pipx verified offline · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -181,14 +181,20 @@ All three offline suites, Bash syntax and whitespace checks passed. Simulated in
 
 ## Task 14. Install pipx distributions
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `scripts/app-roots.sh`, `scripts/app-audit.sh`, `tests/app-installer.sh`.
 
-- [ ] Use `pipx install` in the audited user environment. Verify the normalized main distribution and declared commands. Keep the catalog's pipx application on DNF.
-- [ ] **Verify** equivalent separators and case, a dependency with the requested name, wrong environments, missing commands, broken interpreters and launcher collisions. Never bootstrap a manager.
+- [x] Use `pipx install` in the audited user environment. Verify the normalized main distribution and declared commands. Keep the catalog's pipx application on DNF.
+- [x] **Verify** equivalent separators and case, a dependency with the requested name, wrong environments, missing commands, broken interpreters and launcher collisions. Never bootstrap a manager.
+
+The installer and audit use the same pipx home. The installer directs pipx's launchers into a private directory, checks the main distribution and every declared command against the audit, then links each command into the user's bin directory without replacement. It checks the final links and repeats the audit. A collision can leave a new environment and some commands in place. The installer reports that partial result for review and a rerun skips the retained environment.
 
 ### Review after Tasks 13–14
 
-- [ ] Inspect user roots, package identities and command paths. Confirm no unrelated launcher was overwritten and no manager was elevated.
+- [x] Inspect user roots, package identities and command paths. Confirm no unrelated launcher was overwritten and no manager was elevated.
+
+All three offline suites, catalog validation, Bash syntax and whitespace checks passed. The pipx fixtures covered default, XDG, legacy and explicit homes, custom bin paths, incorrect packages or environments, missing and non-executable interpreters, missing managers and cancellation. An existing launcher, a dangling link, a competing launcher during publication and a redirected staging directory all survived unchanged. Neither language manager was elevated. No uncertain result triggered a fallback.
+
+The read-only workstation preview skipped Angular CLI and Codex CLI from npm and pipx from Fedora Updates. The catalog has no pipx-managed distributions, so those transactions used synthetic entries. No real installation or network request ran.
 
 ## Task 15. Install Go tools
 

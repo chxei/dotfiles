@@ -80,12 +80,14 @@ esac
 SH
 chmod +x bin/flatpak
 SYSTEM='' USER_APPS=''
+manager_env=()
 
 preview() {
     local expected=$1 input=$2 actual=0
     shift 2
     : >home/calls
     env -i PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+        "${manager_env[@]}" \
         bash project/scripts/app-installer.sh "$@" <<<"$input" >out 2>err || actual=$?
     [[ ! -e home/unsafe ]] || fail 'unexpected command'
     (( actual == expected )) || fail "expected exit $expected, got $actual"
@@ -398,6 +400,7 @@ apply_selection() {
     local root="$work/home/cargo root"
     env -i CARGO_INSTALL_ROOT="$root" PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
         FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user" \
+        "${manager_env[@]}" \
         bash -c 'echo $$ >"home/pid"; exec bash project/scripts/app-installer.sh --apply "$@"' bash "$@"
 }
 
@@ -1499,4 +1502,176 @@ done
 echo string >home/npm-mode
 apply_check 0 '' --defaults
 [[ $npm_prefix/bin/cli -ef $modules/@demo/cli/bin/run.js ]] || fail 'npm string bin'
+
+# pipx supplies the command names only when it creates the environment.
+mv bin/pipx blocked-pipx
+cat >bin/pipx <<'SH'
+#!/bin/bash
+set -eu
+echo "pipx $*" >>"$HOME/calls"
+[[ $# == 2 && $1 == install && $2 == Demo_Tool && $PIPX_HOME == "$(<"$HOME/expected-home")" &&
+   $PIPX_BIN_DIR == "$(<"$HOME/expected-bin")"/.app-installer.* &&
+   $(stat -c %a "$PIPX_BIN_DIR") == 700 ]] || { echo "pipx $*" >>"$HOME/unsafe"; exit 2; }
+mode=$(<"$HOME/pipx-mode")
+venv=$PIPX_HOME/venvs/demo-tool
+name=DEMO..-Tool
+case $mode in
+    failed) exit 1 ;;
+    cancel) exit 130 ;;
+    empty) exit 0 ;;
+    dependency) name=other ;;
+    environment) venv=$PIPX_HOME/venvs/somewhere-else ;;
+    wrong-root) venv=$HOME/wrong-root/venvs/demo-tool ;;
+esac
+mkdir -p "$venv/bin"
+printf '{"main_package":{"package":"%s","apps":["demo","helper"],"apps_of_dependencies":["demo-tool"]}}\n' \
+    "$name" >"$venv/pipx_metadata.json"
+for command in demo helper; do
+    cp "$HOME/../bin/forbidden" "$venv/bin/$command"
+    ln -s "$venv/bin/$command" "$PIPX_BIN_DIR/$command"
+done
+case $mode in
+    broken|nonexec)
+        printf '#!%s/bin/python\n' "$venv" >"$venv/bin/demo"
+        if [[ $mode == nonexec ]]; then : >"$venv/bin/python"; fi ;;
+    missing) mv "$venv/bin/helper" "$venv/hidden" ;;
+    unlinked) mv "$PIPX_BIN_DIR/helper" "$venv/hidden" ;;
+    wrong-link) mv "$PIPX_BIN_DIR/helper" "$venv/hidden"; ln -s "$venv/bin/demo" "$PIPX_BIN_DIR/helper" ;;
+    partial) exit 1 ;;
+    no-apps) echo '{"main_package":{"package":"demo-tool","apps":[]}}' >"$venv/pipx_metadata.json" ;;
+esac
+SH
+chmod +x bin/pipx
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"tool","name":"Python Tool","default":true,
+ "preferred":{"type":"pipx","package":"Demo_Tool"},
+ "fallbacks":[{"type":"cargo","package":"first"}],"alternatives":[]}]}
+JSON
+pipx_fixture() {
+    local home=$1 bin=$2
+    echo "$home" >home/expected-home
+    echo "$bin" >home/expected-bin
+    echo normal >home/pipx-mode
+    venv=$home/venvs/demo-tool
+    launcher=$bin/demo
+}
+pipx_fixture "$work/home/.local/share/pipx" "$work/home/.local/bin"
+preview 0 '' --defaults
+grep -q 'would install · pipx install Demo_Tool' out && ! grep -q '^pipx ' home/calls ||
+    fail 'pipx preview'
+apply_check 0 '' --defaults
+[[ $(grep '^pipx ' home/calls) == 'pipx install Demo_Tool' &&
+   $launcher -ef $venv/bin/demo && home/.local/bin/helper -ef $venv/bin/helper ]] &&
+    grep -q 'installed.*pipx Demo_Tool' out || fail 'pipx commands or normalization'
+apply_check 0 '' --defaults
+! grep -Eq '^(pipx|cargo) ' home/calls || fail 'pipx rerun'
+
+# The legacy directory wins over XDG, and an explicit home wins over both.
+custom_bin="$work/home/custom bin"
+manager_env=("XDG_DATA_HOME=$work/home/xdg" "PIPX_BIN_DIR=$custom_bin")
+pipx_fixture "$work/home/xdg/pipx" "$custom_bin"
+apply_check 0 '' --defaults
+[[ $launcher -ef $venv/bin/demo ]] || fail 'pipx XDG home'
+mkdir -p home/.local/pipx/venvs
+manager_env[1]="PIPX_BIN_DIR=$work/home/legacy-bin"
+pipx_fixture "$work/home/.local/pipx" "$work/home/legacy-bin"
+apply_check 0 '' --defaults
+[[ $launcher -ef $venv/bin/demo ]] || fail 'pipx legacy home'
+manager_env+=("PIPX_HOME=$work/home/explicit home")
+manager_env[1]="PIPX_BIN_DIR=$work/home/explicit-bin"
+pipx_fixture "$work/home/explicit home" "$work/home/explicit-bin"
+apply_check 0 '' --defaults
+[[ $launcher -ef $venv/bin/demo ]] || fail 'explicit pipx home'
+
+for mode in failed empty partial dependency environment wrong-root broken nonexec missing unlinked wrong-link no-apps cancel \
+    occupied dangling redirected taken; do
+    location="$work/home/case-$mode"
+    mkdir -p "$location/bin"
+    manager_env=("PIPX_HOME=$location/work" "PIPX_BIN_DIR=$location/bin")
+    pipx_fixture "$location/work" "$location/bin"
+    echo "$mode" >home/pipx-mode
+    case $mode in
+        occupied) echo occupied >"$location/bin/helper" ;;
+        dangling) ln -s missing "$location/bin/helper" ;;
+        redirected) mv "$location/bin" "$location/elsewhere"; ln -s elsewhere "$location/bin" ;;
+        taken)
+            mkdir -p "$venv"
+            echo '{"main_package":{"package":"other","apps":[]}}' >"$venv/pipx_metadata.json" ;;
+    esac
+    if [[ $mode == redirected || $mode == taken ]]; then
+        preview 1 '' --defaults
+        grep -q 'blocked.*pipx destination' out || fail "pipx preview: $mode"
+        apply_check 1 '' --defaults
+        ! grep -Eq '^(pipx |cargo )' home/calls || fail "unsafe pipx destination: $mode"
+        continue
+    fi
+    if [[ $mode == cancel ]]; then apply_check 2 '' --defaults; else apply_check 1 '' --defaults; fi
+    grep -q 'Python Tool .*review' out && ! grep -q '^cargo ' home/calls &&
+        [[ $(grep -c '^pipx ' home/calls) == 1 && ! -e $launcher && ! -L $launcher ]] ||
+        fail "unsafe pipx result: $mode"
+    [[ -z $(find "$location" -name '.app-installer.*' -print -quit) ]] || fail "pipx staging leak: $mode"
+    case $mode in
+        broken) grep -q 'missing interpreter' out || fail 'broken Python interpreter' ;;
+        nonexec) grep -q 'interpreter not executable' out || fail 'non-executable Python interpreter' ;;
+        occupied)
+            [[ $(<"$location/bin/helper") == occupied ]] && grep -q 'occupied launcher .*bin/helper' out ||
+                fail 'pipx launcher conflict'
+            apply_check 0 '' --defaults
+            grep -q 'skip.*pipx Demo_Tool' out && ! grep -q '^pipx ' home/calls ||
+                fail 'retried a retained pipx environment' ;;
+        dangling) [[ $(readlink "$location/bin/helper") == missing ]] || fail 'replaced dangling pipx command' ;;
+    esac
+done
+
+location="$work/home/pipx-race"
+manager_env=("PIPX_HOME=$location/work" "PIPX_BIN_DIR=$location/bin")
+pipx_fixture "$location/work" "$location/bin"
+mv bin/pipx absent-pipx
+preview 1 '' --defaults
+grep -q 'missing pipx' out || fail 'missing pipx manager in preview'
+apply_check 1 '' --defaults
+! grep -Eq '^(resolve |cargo |pipx )' home/calls && [[ ! -e $location ]] || fail 'bootstrapped pipx'
+mv absent-pipx bin/pipx
+mv bin/ln real-link
+cat >bin/ln <<'SH'
+#!/bin/bash
+if [[ $1 == -sT && ${!#} == */helper ]]; then echo competing >"${!#}"; fi
+exec "$HOME/../real-link" "$@"
+SH
+chmod +x bin/ln
+apply_check 1 '' --defaults
+[[ $(<"$location/bin/helper") == competing && $launcher -ef $venv/bin/demo ]] &&
+    grep -q 'Python Tool .*review' out && ! grep -q '^cargo ' home/calls ||
+    fail 'pipx publication race or partial retry'
+mv real-link bin/ln
+
+# If the new stage is redirected before it is opened, neither pipx nor
+# cleanup may touch the directory at the other end of the link.
+location="$work/home/pipx-swapped-stage"
+manager_env=("PIPX_HOME=$location/work" "PIPX_BIN_DIR=$location/bin")
+pipx_fixture "$location/work" "$location/bin"
+mkdir -m 700 home/unrelated
+echo protected >home/unrelated/keep
+mv bin/mktemp real-mktemp
+cat >bin/mktemp <<'SH'
+#!/bin/bash
+set -eu
+dir=$("$HOME/../real-mktemp" "$@")
+rmdir -- "$dir"
+ln -s "$HOME/unrelated" "$dir"
+echo "$dir"
+SH
+chmod +x bin/mktemp
+apply_check 2 '' --defaults
+[[ -f home/unrelated/keep && $(<home/unrelated/keep) == protected && ! -e $venv ]] &&
+    ! grep -Eq '^(pipx |cargo )' home/calls || fail 'used redirected pipx stage'
+mv real-mktemp bin/mktemp
+
+# The manager is itself an ordinary DNF selection in the approved catalog.
+manager_env=()
+reset_rpms
+jq '.apps |= map(select(.id=="pipx"))' full.json >"$catalog"
+apply_check 0 '["pipx"]'
+[[ $(grep '^resolve' home/calls) == "$fedora_request pipx" ]] &&
+    grep -q 'installed.*dnf pipx' out && ! grep -q '^pipx ' home/calls || fail 'pipx itself must use DNF'
 echo 'Installer checks passed'

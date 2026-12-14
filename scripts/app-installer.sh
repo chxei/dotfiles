@@ -70,6 +70,7 @@ audit() {
 download_tools=(curl sha256sum realpath mktemp rm rmdir)
 publish_tools=(chmod ln)
 dnf_tools=(dnf5 sudo python3 rpm)
+pipx_tools=(pipx realpath mkdir mktemp stat ln rm rmdir)
 blockers='{}'
 decisions() {
     local apps=$1 mode=$2
@@ -77,13 +78,14 @@ decisions() {
     printf '%s\n' "$report" |
         jq -crs --argjson selected "$apps" --argjson apply "$mode" \
             --arg download_tools "${download_tools[*]}" --arg publish_tools "${publish_tools[*]}" \
-            --arg dnf_tools "${dnf_tools[*]}" --argjson blockers "$blockers" \
+            --arg dnf_tools "${dnf_tools[*]}" --arg pipx_tools "${pipx_tools[*]}" --argjson blockers "$blockers" \
             -f scripts/app-installer.jq --args "$@"
 }
 
 # Reject redirected paths and require a writable parent for new directories.
 writable_directory() {
     local dir=$1
+    command -v realpath >/dev/null || return 1
     [[ $dir == /* && $dir != *[[:cntrl:]]* && $(realpath -m -- "$dir") == "$dir" ]] || return 1
     while [[ ! -e $dir ]]; do
         [[ ! -L $dir ]] || return 1
@@ -99,22 +101,43 @@ npm_destination() {
         writable_directory "${dir%/*}" && writable_directory "${root%/lib/node_modules}/bin"
 }
 
+pipx_venv() {
+    local name
+    name=$(jq -nr --arg package "$2" '$package | ascii_downcase | gsub("[-_.]+"; "-")') || return 1
+    printf '%s/venvs/%s\n' "$1" "$name"
+}
+
+pipx_destination() {
+    local venv=$1 bin=$2
+    [[ ! -e $venv && ! -L $venv && $bin != "$venv" && $bin != "$venv/"* ]] &&
+        writable_directory "${venv%/*}" && writable_directory "$bin"
+}
+
 if (( ! apply )); then
     audit
     available=()
-    for tool in flatpak cargo go npm pipx rpmkeys "${dnf_tools[@]}" "${download_tools[@]}" "${publish_tools[@]}"; do
+    for tool in flatpak cargo go npm rpmkeys "${pipx_tools[@]}" "${dnf_tools[@]}" "${download_tools[@]}" "${publish_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
     npm_path=''
-    while IFS=$'\t' read -r id package; do
-        if [[ ! $npm_path ]]; then npm_path=$(npm_root) || npm_path=''; fi
-        if ! npm_destination "$npm_path" "$package"; then
-            blockers=$(jq -c --arg id "$id" '.[$id]="unsafe or unwritable npm prefix"' <<<"$blockers") ||
-                fatal 'cannot check npm prefix'
+    while IFS=$'\t' read -r id type package; do
+        reason=''
+        case $type in
+            npm)
+                if [[ ! $npm_path ]]; then npm_path=$(npm_root) || npm_path=''; fi
+                npm_destination "$npm_path" "$package" || reason='unsafe or unwritable npm prefix' ;;
+            pipx)
+                venv=$(pipx_venv "$(pipx_home)" "$package") || fatal 'cannot locate pipx environment'
+                pipx_destination "$venv" "${PIPX_BIN_DIR:-${HOME:+$HOME/.local/bin}}" || reason='unsafe or occupied pipx destination' ;;
+        esac
+        if [[ $reason ]]; then
+            blockers=$(jq -c --arg id "$id" --arg reason "$reason" '.[$id]=$reason' <<<"$blockers") ||
+                fatal 'cannot check manager destination'
         fi
     done < <(jq -r --argjson selected "$selected" '
-        .apps[] | select(.status=="missing" and .preferred.type=="npm" and (.id | IN($selected[].id)))
-        | [.id,.preferred.package] | @tsv' <<<"$report")
+        [.apps[] | select(.status=="missing") | .id] as $missing
+        | $selected[] | select((.preferred.type | IN("npm","pipx")) and (.id | IN($missing[])))
+        | [.id,.preferred.type,.preferred.package] | @tsv' <<<"$report")
     decisions "$selected" false "${available[@]}"
     case $? in
         0) exit 0 ;;
@@ -583,12 +606,120 @@ install_npm() {
     return 1
 }
 
+pipx_commands() {
+    # The audit has already matched main_package and checked every command
+    # and interpreter. Only accept paths in the new, unsuffixed environment.
+    [[ -f $venv/pipx_metadata.json && ! -L $venv/pipx_metadata.json &&
+       $(pipx_home) == "$root" && $(realpath -e -- "$venv/bin") == "$venv/bin" ]] || return 1
+    jq -er --argjson source "$source" --arg prefix "$venv/bin/" '
+        select(.copy.source == $source)
+        | .copy.paths[] | select(startswith($prefix)) | ltrimstr($prefix)
+        | select(test("\\A[A-Za-z0-9_][A-Za-z0-9_.+-]*\\z"))
+    ' <<<"$evidence"
+}
+
+same_pipx_stage() {
+    [[ $bin -ef $pinned && $stage_name -ef $stage && $(realpath -e -- "$stage_name") == "$stage_name" ]]
+}
+
+publish_pipx() {
+    local commands command target published=1
+    commands=$(pipx_commands) || return 1
+    same_pipx_stage || return 1
+    # Check the whole set before publishing any link. ln -T also refuses a
+    # launcher that appeared between this check and publication.
+    while IFS= read -r command; do
+        target=$venv/bin/$command
+        [[ -f $target && -x $target && ! -L $target && $stage/$command -ef $target ]] || return 1
+        if [[ -e $pinned/$command || -L $pinned/$command ]]; then
+            reason="occupied launcher $bin/$command"
+            return 1
+        fi
+    done <<<"$commands"
+    check_catalog
+    while IFS= read -r command; do
+        (( ! cancelled )) || fatal 'cancelled'
+        if ! ln -sT -- "$venv/bin/$command" "$pinned/$command"; then
+            reason="could not publish $bin/$command"
+            published=0
+            break
+        fi
+    done <<<"$commands"
+    check_app
+    (( published )) && [[ $bin -ef $pinned && $(pipx_commands) == "$commands" ]] || return 1
+    while IFS= read -r command; do
+        [[ $bin/$command -ef $venv/bin/$command ]] || return 1
+    done <<<"$commands"
+}
+
+discard_pipx_stage() {
+    same_pipx_stage && rm -f -- "$stage"/* && same_pipx_stage && rmdir -- "$stage_name"
+}
+
+install_pipx() {
+    local source=$1 root=$2 bin=${PIPX_BIN_DIR:-$HOME/.local/bin} package venv method
+    local bin_fd pinned stage_name stage_fd stage status=0 verified=0
+    local reason='cannot verify environment or commands'
+    require_tools "${pipx_tools[@]}" || return 1
+    package=$(jq -er '.package' <<<"$source") || fatal 'invalid pipx package'
+    venv=$(pipx_venv "$root" "$package") || fatal 'cannot locate pipx environment'
+    method="pipx install $package"
+    if [[ $(pipx_home) != "$root" ]] || ! pipx_destination "$venv" "$bin"; then
+        printf '%s · blocked · unsafe or occupied pipx destination %s · %s\n' "$label" "$venv" "$bin"
+        return 1
+    fi
+    check_catalog
+    if ! mkdir -p -- "$bin" || ! exec {bin_fd}<"$bin"; then
+        printf '%s · blocked · cannot open pipx command directory %s\n' "$label" "$bin"
+        return 1
+    fi
+    pinned=/proc/self/fd/$bin_fd
+    attempting=1
+    # pipx may replace dangling links. Direct only its launcher output to
+    # private staging and keep the venv at the exact root used by the audit.
+    if ! stage_name=$(mktemp -d -- "$bin/.app-installer.XXXXXXXX"); then
+        exec {bin_fd}<&-
+        attempting=0
+        printf '%s · blocked · cannot stage pipx commands\n' "$label"
+        return 1
+    fi
+    if [[ ! -d $stage_name || -L $stage_name ]] || ! exec {stage_fd}<"$stage_name"; then
+        fatal 'cannot open private pipx staging directory'
+    fi
+    stage=/proc/self/fd/$stage_fd
+    # Never arm cleanup on an occupied or redirected directory.
+    same_pipx_stage && [[ -O $stage && $(stat -Lc %a -- "$stage") == 700 ]] &&
+        (shopt -s nullglob dotglob; set -- "$stage"/*; (( $# == 0 ))) ||
+        fatal 'unsafe pipx staging directory'
+    trap discard_pipx_stage EXIT
+    (( ! cancelled )) || fatal 'cancelled'
+    printf '  Attempt · %s · %s\n' "$method" "$venv"
+    PIPX_HOME=$root PIPX_BIN_DIR=$stage_name pipx install "$package" </dev/null >&2 || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    if (( status == 0 )) && publish_pipx; then verified=1; fi
+    discard_pipx_stage || fatal 'cannot remove private pipx staging files'
+    trap - EXIT
+    exec {stage_fd}<&- {bin_fd}<&-
+    (( ! cancelled )) || fatal 'cancelled'
+    attempting=0
+    if (( verified )); then
+        printf '%s · installed · %s · launchers in %s\n' "$label" "$observation" "$bin"
+        return 0
+    fi
+    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
+    return 1
+}
+
 apply_app() {
-    local methods source type result npm_path tried=0
+    local methods source type result manager_root tried=0
     methods=$(jq -c '.preferred, .fallbacks[]?' <<<"$app") || fatal 'invalid sources'
     while IFS= read -r source; do
         type=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
-        if [[ $type == npm ]]; then npm_path=$(npm_root) || npm_path=''; fi
+        case $type in
+            npm) manager_root=$(npm_root) || manager_root='' ;;
+            pipx) manager_root=$(pipx_home) || fatal 'cannot locate pipx home' ;;
+        esac
         check_app
         if ! jq -e '.missing == true' <<<"$evidence" >/dev/null; then
             if (( tried )); then
@@ -603,7 +734,8 @@ apply_app() {
             return
         fi
         case $type in
-            npm) install_npm "$source" "$npm_path"; result=$? ;;
+            npm) install_npm "$source" "$manager_root"; result=$? ;;
+            pipx) install_pipx "$source" "$manager_root"; result=$? ;;
             cargo) install_cargo "$source"; result=$? ;;
             dnf) install_dnf "$source"; result=$? ;;
             flatpak) install_flatpak "$source"; result=$? ;;
