@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Audit in progress · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Flatpak, RPM and JDK checks complete · Awaiting review before Task 7 · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -57,14 +57,16 @@ The [catalog checks](plan.md#verification) passed on 14 December 2026. The suite
 
 **Dependencies** — 3, 5. **Scope** — S. **Files** — `scripts/app-audit.jq`, `tests/app-audit.sh`.
 
-- [ ] Compare installed JMODs, development tools and runtime by version and origin. Accept only `fedora` and `updates`. Report the three matching components as one copy.
-- [ ] Name missing JMODs when only the matching Fedora JDK is present. Flag JMODs with missing or mismatched dependencies as broken. Block automatic action on third-party or unknown origins.
-- [ ] **Verify** with complete, empty, runtime-only, missing-JMOD, mixed-version and untrusted-origin fixtures. Confirm the two local JDKs cannot satisfy this ID.
+- [x] Compare installed JMODs, development tools and runtime by version and origin. Accept only `fedora` and `updates`. Report the three matching components as one copy.
+- [x] Name missing JMODs when only the matching Fedora JDK is present. Flag JMODs with missing or mismatched dependencies as broken. Block automatic action on third-party or unknown origins.
+- [x] **Verify** with complete, empty, runtime-only, missing-JMOD, mixed-version and untrusted-origin fixtures. Confirm the two local JDKs cannot satisfy this ID.
 
 ### Review after Tasks 4–6
 
-- [ ] Run both suites. Compare text and JSON for the same fixtures, including incomplete results. Confirm findings alone never cause a fatal exit.
+- [x] Run both suites. Compare text and JSON for the same fixtures, including incomplete results. Confirm findings alone never cause a fatal exit.
 - [ ] Review source matching and the JDK results with the user before adding file checks.
+
+On 14 December 2026 both suites and Bash syntax checks passed. The two live report formats agreed on all 69 rows from outside the checkout. Both exited 1 because the file, download and language manager checks remain pending. The audit found 38 apps, confirmed 7 missing defaults and left 24 unknown. Fedora's JMODs, development tools and runtime matched as one installation from `updates`. The RPM check reads DNF5's local `nevras.toml` and treats unfamiliar or missing origin metadata as unverified when a repo is required.
 
 ## Task 7. Check local files and download targets
 

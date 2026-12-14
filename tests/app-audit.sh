@@ -163,4 +163,56 @@ RPMS=$'shellcheck\tshellcheck-1-1.x86_64\nqalculate-extra\tqalculate-extra-1-1.x
 audit 0 --json
 expect 'all(.apps[0:3][]; .status=="missing")'
 
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"jdk-latest","name":"Fedora OpenJDK","default":false,
+  "preferred":{"type":"dnf","package":"java-latest-openjdk-jmods","repo":"fedora"},
+  "alternatives":[]}]}
+JSON
+runtime=$'java-latest-openjdk\tjava-latest-openjdk-1:27-1.x86_64'
+devel=$'java-latest-openjdk-devel\tjava-latest-openjdk-devel-1:27-1.x86_64'
+jmods=$'java-latest-openjdk-jmods\tjava-latest-openjdk-jmods-1:27-1.x86_64'
+official='"java-latest-openjdk-1:27-1.x86_64" = {from_repo = "fedora"}
+"java-latest-openjdk-devel-1:27-1.x86_64" = {from_repo = "updates"}
+"java-latest-openjdk-jmods-1:27-1.x86_64" = {from_repo = "updates"}'
+ORIGINS=$official
+for RPMS in '' "$runtime" $'graalvm\tgraalvm-1-1.x86_64\njdk-11\tjdk-11-11-1.x86_64' "$runtime"$'\n'"$devel"; do
+    audit 0 --json
+    expect '.apps[0] | .status=="missing" and .preferred.package=="java-latest-openjdk-jmods"'
+done
+audit 0
+grep -Fq 'java-latest-openjdk-jmods' out && grep -Fq 'Absent opt-ins: 1' out ||
+    fail 'missing JMOD package'
+RPMS="$jmods"$'\n'"$runtime"
+audit 0 --json
+expect '.apps[0] | .status=="found" and .findings==["broken"]
+    and (.copies[0].problems[0] | contains("java-latest-openjdk-devel"))'
+RPMS+=$'\n'"$devel"
+audit 0 --json
+expect '.apps[0] | .status=="found" and .findings==[] and (.copies|length)==1
+    and .copies[0].match=="preferred" and .copies[0].source.repo=="updates"'
+ORIGINS=$(printf '%s\n' "$official" | grep -v 'openjdk-devel')
+audit 1 --json
+expect '.apps[0] | .copies[0].match=="unverified" and .unchecked[0].source.package=="java-latest-openjdk-devel"'
+ORIGINS=$(printf '%s\n' "$official" | sed 's/"fedora"/"vendor"/')
+audit 0 --json
+expect '.apps[0] | .copies[0].match=="other" and .findings==["different-source"]'
+RPMS=$(printf '%s\n' "$RPMS" | sed '/openjdk-devel/s/27-1/27-2/')
+ORIGINS=$(printf '%s\n' "$official" | sed '/openjdk-devel/s/27-1/27-2/')
+audit 0 --json
+expect '.apps[0] | .findings==["broken"] and (.copies[0].problems[0] | contains("mismatch"))'
+audit 0
+grep -Fq 'build mismatch for java-latest-openjdk-devel' out &&
+    grep -Fq 'broken: 1' out || fail 'terminal build mismatch'
+
+# Ambiguous or incomplete dependency evidence must not hide installed JMODs.
+RPMS+=$'\n'"$devel"
+ORIGINS+=$'\n''"java-latest-openjdk-devel-1:27-1.x86_64" = {from_repo = "fedora"}'
+audit 1 --json
+expect '.apps[0] | .status=="found" and .copies[0].match=="unverified"
+    and (.unchecked[0].reason | contains("multiple builds"))'
+RPMS="$jmods"$'\nmalformed'
+ORIGINS=$official
+audit 1 --json
+expect '.apps[0] | .status=="found" and .findings==[] and (.unchecked|length)>0'
+
 echo 'Audit checks passed'
