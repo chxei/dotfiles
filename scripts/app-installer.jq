@@ -1,11 +1,47 @@
 def source_label:
   if .type == "flatpak" then "\(.scope) \(.remote) \(.appId)"
   elif .type == "file" then "\(.root)/\(.path)"
-  elif .type == "download" then "\(.repository) \(.asset) → \(.package // (.root + "/" + .path))"
+  elif .type == "download" then
+    "GitHub \(.format) \(.repository) \(.asset) → \(.package // "\(.root)/\(.path)")"
   else "\(.type) \(.package)" + (if .repo then " (\(.repo))" else "" end) end;
+
+# Repository limits apply to new requests. Existing copies keep the exact
+# origin observed by the audit, even when it differs from this policy.
+def proposal:
+  if .type == "dnf" then
+    "dnf \(.package) · " +
+    (if (.repo // "fedora") == "fedora" then "fedora or updates"
+     else .repo + (if .repo | IN("rpmfusion-free","rpmfusion-nonfree") then " or \(.repo)-updates" else "" end)
+          + " · dependencies also from fedora or updates" end)
+  elif .type == "cargo" then "cargo \(.package) --locked"
+  elif .type == "npm" then "npm install --global \(.package)"
+  elif .type == "pipx" then "pipx install \(.package)"
+  elif .type == "go" then "go install \(.package)@latest"
+  elif .format == "rpm" then source_label + " · dependencies from fedora or updates"
+  else source_label end;
+
+def prerequisites:
+  if .type == "dnf" then ["dnf5"]
+  elif .type == "download" then
+    ["curl","sha256sum"] + (if .format == "rpm" then ["rpm","dnf5"] else [] end)
+  else [.type] end;
+
+def plan:
+  (.preferred | prerequisites - $ARGS.positional) as $missing
+  | {proposed:true, review:($missing != []),
+     text:((if $missing == [] then "would install" else "blocked · missing \($missing | join(", "))" end)
+           + " · " + (.preferred | proposal)),
+     details:[.fallbacks[]? | "Conditional fallback · \(proposal)"]};
 
 def string_array:
   type == "array" and all(.[]; type == "string");
+
+def observed_source:
+  type == "object" and
+  (if .type == "flatpak" then [.scope, .remote, .appId]
+   elif .type == "file" then [.root, .path]
+   elif .type | IN("dnf", "cargo", "go", "npm", "pipx") then [.package]
+   else [null] end | all(.[]; type == "string" and length > 0));
 
 # Validate the selected evidence independently. A gap elsewhere in the report
 # does not affect this app, even when the audit exits 1.
@@ -13,7 +49,7 @@ def valid_row($app):
   .name == $app.name and .default == $app.default and .preferred == $app.preferred
   and (.findings | string_array)
   and (.copies | type == "array" and all(.[];
-      type == "object" and (.source | type == "object" and (.type | type == "string"))
+      type == "object" and (.source | observed_source)
       and (.match | IN("preferred","other","unverified"))
       and (.paths | string_array) and (.problems | string_array)))
   and (.unchecked | type == "array" and all(.[];
@@ -30,7 +66,7 @@ def decision($app):
   elif (.[0] | valid_row($app) | not) then {text:"review · inconsistent audit row", review:true}
   else .[0]
   | if .status == "missing" and .copies == [] and .findings == [] and .unchecked == [] then
-      {text:"would install · \($app.preferred | source_label)"}
+      $app | plan
     elif .copies != [] then
       (.status != "found" or (.copies | length) != 1 or .unchecked != [] or
        .findings - ["different-source"] != [] or
@@ -40,7 +76,7 @@ def decision($app):
           (.findings[] | if . == "legacy" then "legacy (migration review)" else . end)]
           | join(" · "))}
     else {text:"review · absence unconfirmed", review:true} end
-    + {details:[.unchecked[] | "Unchecked \(.source | source_label) — \(.reason)"]}
+    + {gaps:[.unchecked[] | "Unchecked \(.source | source_label) — \(.reason)"]}
   end;
 
 if length != 1 or (.[0].apps | type) != "array" then error("invalid audit report") end
@@ -49,5 +85,8 @@ if length != 1 or (.[0].apps | type) != "array" then error("invalid audit report
    | [$rows[] | select(type == "object" and .id == $app.id)]
    | decision($app)
    | .text = "\($app.name) (\($app.id)) · \(.text)"]
-| (.[] | .text, (.details[]? | "  " + .)),
+| (.[] | .text, ((.details[]?, .gaps[]?) | "  " + .)),
+  (if any(.[]; .proposed) then
+    "  Deferred to apply · remote availability, repository trust and release verification"
+   else empty end),
   (if any(.[]; .review) then "" | halt_error(1) else empty end)

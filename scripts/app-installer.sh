@@ -44,11 +44,17 @@ selected=$(printf '%s\n' "$catalog" | jq -ce --argjson ids "$ids" '
 (( ! apply )) || fatal 'installation is not available yet'
 
 audit_exit=0
-report=$(bash scripts/app-audit.sh --json) || audit_exit=$?
+report=$(bash scripts/app-audit.sh --json </dev/null) || audit_exit=$?
 (( audit_exit == 0 || audit_exit == 1 )) || fatal "audit failed (exit $audit_exit)"
 current=$(jq -c . apps.json) && [[ $current == "$catalog" ]] || fatal 'catalog changed'
 
-printf '%s\n' "$report" | jq -rs --argjson selected "$selected" -f scripts/app-installer.jq
+# Check local prerequisites without invoking managers or refreshing metadata.
+available=()
+for tool in dnf5 flatpak cargo go npm pipx curl sha256sum rpm; do
+    command -v "$tool" >/dev/null && available+=("$tool")
+done
+printf '%s\n' "$report" |
+    jq -rs --argjson selected "$selected" -f scripts/app-installer.jq --args "${available[@]}"
 case $? in
     0) exit 0 ;;
     1) exit 1 ;;

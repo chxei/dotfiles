@@ -24,7 +24,7 @@ echo "$0 $*" >>"$HOME/unsafe"
 exit 2
 SH
 chmod +x bin/forbidden
-for tool in sudo pkexec dnf dnf5 cargo go curl wget npm pipx flock mktemp mount dialog; do
+for tool in sudo pkexec dnf dnf5 cargo curl wget sha256sum pipx flock mktemp mount dialog; do
     ln -s forbidden "bin/$tool"
 done
 cat >bin/flatpak <<'SH'
@@ -141,7 +141,8 @@ echo 1 >status
 for mutation in 'del(.apps[0])' '.apps += [.apps[0]]' '.apps[0].name="wrong"' \
     '.apps[0].default=false' '.apps[0].preferred.remote="changed"' 'del(.apps[0].copies)' \
     '.apps[0].status="unknown"' '.apps[0].findings=["broken"]' '.apps[0].unchecked=null' \
-    '.apps[0].copies=[{}]' '.apps[0].unchecked=[{"source":{},"reason":"gap"}]'; do
+    '.apps[0].copies=[{}]' '.apps[0].unchecked=[{"source":{},"reason":"gap"}]' \
+    '.apps[0] |= (.status="found" | .copies=[{source:{type:"flatpak"},match:"preferred",paths:[],problems:[]}])'; do
     jq "$mutation" valid.json >report
     preview 1 '["demo","krokiet"]'
     grep -Eq '^Renamed .*review' out && grep -Eq '^Second .*would install' out ||
@@ -153,4 +154,166 @@ cp valid.json report
 preview 2 '["demo"]'
 grep -q 'catalog changed' err || fail 'catalog drift'
 mv real-audit project/scripts/app-audit.sh
+
+# A source's repository, package and format come entirely from catalog data.
+cat >"$catalog" <<'JSON'
+{"apps":[
+  {"id":"one","name":"First","default":true,"alternatives":[{"type":"cargo","package":"evidence"}],
+   "preferred":{"type":"cargo","package":"first"},
+   "fallbacks":[{"type":"cargo","package":"second"},
+    {"type":"download","provider":"github","format":"binary","repository":"owner/project",
+     "asset":"Tool-linux","root":"home","path":"bin/my tool"}]},
+  {"id":"two","name":"Second","default":true,"alternatives":[],
+   "preferred":{"type":"dnf","package":"Foo","repo":"rpmfusion-free"}},
+  {"id":"three","name":"Third","default":true,"alternatives":[],
+   "preferred":{"type":"dnf","package":"Bar","repo":"vendor"}},
+  {"id":"four","name":"Fourth","default":true,"alternatives":[],
+   "preferred":{"type":"dnf","package":"Baz","repo":"fedora"}}
+]}
+JSON
+ln -s "$(command -v cat)" bin/cat
+ln -s "$(command -v realpath)" bin/realpath
+sed -i "s|/run/media/chxei/data|$work/data|g; s|/opt/|$work/opt/|g; s|/usr/lib/sysimage/libdnf5/nevras.toml|$work/origins|g" project/scripts/app-audit.sh
+cat >bin/rpm <<'SH'
+#!/bin/bash
+echo "$0 $*" >>"$HOME/calls"
+if [[ $1 == -qa && $2 == --qf ]]; then
+    cat "$HOME/../rpms"
+elif [[ $1 == -qf && $4 == -- ]]; then
+    echo "file $5 is not owned by any package"
+    exit 1
+else
+    echo "$*" >>"$HOME/unsafe"
+    exit 2
+fi
+SH
+chmod +x bin/rpm
+: >rpms
+: >origins
+preview 0 '' --defaults
+grep -Fq 'cargo first --locked' out && ! grep -q evidence out &&
+    grep -Eq 'dnf Foo.*rpmfusion-free or rpmfusion-free-updates.*fedora or updates' out &&
+    grep -Eq 'dnf Bar.*vendor.*fedora or updates' out &&
+    grep -Eq 'dnf Baz.*fedora or updates' out || fail 'missing source constraints'
+[[ $(grep 'Conditional fallback' out) == *'cargo second --locked'*$'\n'*'owner/project Tool-linux → home/bin/my tool'* ]] ||
+    fail 'conditional methods out of order'
+grep -Eq 'apply.*remote availability.*release verification' out || fail 'deferred checks'
+mv bin/cargo bin/disabled
+preview 1 '' --defaults
+grep -Eq '^First .*blocked.*cargo' out && grep -Eq '^Second .*would install' out ||
+    fail 'missing prerequisite'
+mv bin/disabled bin/cargo
+
+# Reproduce the approved audit on disk with the real audit and local inventories.
+cp full.json "$catalog"
+mkdir -p data/bin/appimages opt home/.local/bin home/go/bin home/node_modules
+cat >bin/mountpoint <<'SH'
+#!/bin/bash
+echo "$0 $*" >>"$HOME/calls"
+[[ $* == "-q -- ${HOME%/*}/data" && -d ${HOME%/*}/data ]]
+SH
+cat >bin/npm <<'SH'
+#!/bin/bash
+echo "$0 $*" >>"$HOME/calls"
+if [[ $* == 'root --global --offline --ignore-scripts --no-update-notifier --logs-max=0 --cache=/dev/null --logs-dir=/dev/null' ]]; then
+    echo "$HOME/node_modules"
+else
+    echo "$*" >>"$HOME/unsafe"
+    exit 2
+fi
+SH
+cat >bin/go <<'SH'
+#!/bin/bash
+base=${0%/bin/go}
+echo "$0 $*" >>"$base/home/calls"
+if [[ $* == "version -m -json $base/home/go/bin/cod" && $GOPROXY == off ]]; then
+    echo '{"Path":"github.com/dim-an/cod"}'
+else
+    echo "$*" >>"$base/home/unsafe"
+    exit 2
+fi
+SH
+chmod +x bin/mountpoint bin/npm bin/go
+missing='["anydesk","bottom","goverlay","metadata-cleaner","micro","qalc","shellcheck","zpaq"]'
+others='["krokiet","7zz","zoxide","beekeeper-studio","cpu-x","hardware-probe","protonup-qt"]'
+jq --argjson missing "$missing" --argjson others "$others" '
+    [.apps[] | select(.id | IN($missing[], $others[]) | not) | .preferred]
+' full.json >installed
+SYSTEM=$(jq -r '.[] | select(.type=="flatpak") | [.appId,.remote] | @tsv' installed)
+jq -r '.[] | select(.type=="dnf") | [.package,"\(.package)-1-2.x86_64"] | @tsv' installed >rpms
+printf 'version = "1.0"\n\n[nevras]\n' >origins
+jq -r '.[] | select(.type=="dnf") | "\"\(.package)-1-2.x86_64\" = {from_repo = \"\(.repo // "updates")\"}"' installed >>origins
+for package in '@angular/cli' '@openai/codex'; do
+    mkdir -p "home/node_modules/$package"
+    printf '{"name":"%s","version":"1"}\n' "$package" >"home/node_modules/$package/package.json"
+done
+cp bin/forbidden home/go/bin/cod
+for name in 7zz zoxide; do cp bin/forbidden "home/.local/bin/$name"; done
+cp bin/forbidden data/bin/linux_krokiet_x86_64
+for name in beekeeper_studio cpux hardware_probe protonupqt; do
+    cp bin/forbidden "data/bin/appimages/$name.appimage"
+done
+while IFS=$'\t' read -r root path; do
+    [[ $root != data-bin ]] || root=data/bin
+    mkdir -p "$root/$(dirname "$path")"
+    cp bin/forbidden "$root/$path"
+done < <(jq -r '.[] | select(.type=="file") | [.root,.path] | @tsv' installed)
+
+fixture_state() {
+    find project data opt home bin -not -path 'home/calls' -printf '%p %m %s %l\n' | sort
+    find project data opt home bin -type f -not -path 'home/calls' -exec sha256sum {} + | sort
+    sha256sum rpms origins
+}
+
+before=$(fixture_state)
+env -i PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+    bash project/scripts/app-audit.sh --json >handoff || fail 'incomplete handoff audit'
+jq -e --argjson missing "$missing" --argjson others "$others" '
+    (.apps | length) == 66 and [.apps[] | select(.status == "missing") | .id] == $missing and
+    ([.apps[] | select(.status == "found")] | length) == 58 and
+    ([.apps[] | select(.findings == ["different-source"]) | .id] | sort) == ($others | sort)
+' handoff >/dev/null || fail 'audit does not match the handoff'
+preview 0 '' --defaults
+[[ $(grep -c ' · skip · ' out) == 21 && $(grep -c ' · would install · ' out) == 8 ]] ||
+    fail 'default handoff counts'
+sed -n 's/.*(\([a-z0-9-]*\)) · would install · .*/\1/p' out >proposals
+diff -u <(jq -r '.[]' <<<"$missing") proposals || fail 'default handoff identities'
+grep -Eq 'qalc\).*dnf qalculate · fedora or updates' out &&
+    grep -Eq 'shellcheck\).*dnf ShellCheck · fedora or updates' out &&
+    grep -Eq 'krokiet\).*skip.*data-bin/linux_krokiet_x86_64.*different-source' out ||
+    fail 'handoff source descriptions'
+cp out first
+cp home/calls probes
+preview 0 '["angular-cli"]' --defaults
+cmp first out && cmp probes home/calls || fail 'unstable preview'
+preview 0 "$others"
+[[ $(grep -c ' · skip · .*different-source' out) == 7 && $(grep -c '^[^ ]' out) == 7 ]] ||
+    fail 'expected seven existing copies'
+[[ $(fixture_state) == "$before" ]] || fail 'preview changed files'
+
+# Change the local inventories to exercise cases outside the historical snapshot.
+mv data/bin/linux_krokiet_x86_64 saved-binary
+preview 0 '["czkawka","krokiet"]'
+grep -Eq 'would install · cargo krokiet --locked' out &&
+    grep -Fq 'GitHub binary qarmin/czkawka linux_krokiet_x86_64 → data-bin/linux_krokiet_x86_64' out &&
+    ! grep -q 'com.github.qarmin.czkawka' out || fail 'Krokiet source roles'
+USER_APPS=$'com.github.qarmin.czkawka\tflathub'
+preview 1 '["krokiet"]'
+grep -Eq 'skip.*review.*legacy.*migration' out &&
+    ! grep -q 'Conditional fallback' out || fail 'legacy GTK requires migration review'
+USER_APPS=''
+ln -s absent data/bin/linux_krokiet_x86_64
+preview 1 '["krokiet","micro"]'
+grep -Eq 'skip.*review.*dangling symlink.*broken' out &&
+    grep -Eq 'micro\).*would install' out || fail 'broken copy'
+mv data saved-data
+preview 1 '["krokiet","joplin"]'
+grep -Eq 'krokiet\).*review' out && grep -Eq 'joplin\).*skip.*review' out &&
+    grep -q 'data mount unavailable' out || fail 'mount unavailable'
+preview 0 '["micro"]'
+mv saved-data data
+: >origins
+preview 1 '["discord","qalc"]'
+grep -Eq 'discord\).*skip.*review.*unverified' out && grep -q 'installed RPM origin unknown' out &&
+    grep -Eq 'qalc\).*would install' out || fail 'unverified RPM'
 echo 'Installer preview checks passed'

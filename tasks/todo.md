@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Preview in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Preview ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -19,12 +19,17 @@ The catalog, audit and initial installer suites and both installer syntax checks
 **Dependencies** — 1. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
 - [x] Check the audit exit before parsing a single report. Handle exits 0 and 1 by selected row. Reject unusable reports as fatal. Skip any copy. Report review findings, unknown status and missing, conflicting or malformed rows without suppressing unrelated eligible selections.
-- [ ] Show required repositories, scopes, manager targets, download details, conditional fallbacks in order and locally visible blockers. Label deferred remote checks. No locks, staging, privilege requests, selection files, transaction simulation or network in preview.
-- [ ] **Verify** two identical previews of the [handoff fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) with all prerequisites. Expect eight proposals and 21 skips for defaults, seven skips when selecting the seven different sources, and unchanged inputs. Exercise exits 0, 1 and 2, legacy GTK, duplicate, dangling link, unknown origin, unavailable mount and a failed unrelated probe.
+- [x] Show required repositories, scopes, manager targets, download details, conditional fallbacks in order and locally visible blockers. Label deferred remote checks. No locks, staging, privilege requests, selection files, transaction simulation or network in preview.
+- [x] **Verify** two identical previews of the [handoff fixture](audit-v1/todo.md#task-10-verify-the-full-audit-offline) with all prerequisites. Expect eight proposals and 21 skips for defaults, seven skips when selecting the seven different sources, and unchanged inputs. Exercise exits 0, 1 and 2, legacy GTK, duplicate, dangling link, unknown origin, unavailable mount and a failed unrelated probe.
 
 ### Review after Tasks 1–2
 
-- [ ] Compare the preview with the fixture and inspect call logs for zero changes. Confirm that no invocation accepts IDs as arguments or derives defaults from missing input.
+- [x] Compare the preview with the fixture and inspect call logs for zero changes. Confirm that no invocation accepts IDs as arguments or derives defaults from missing input.
+- [ ] Review the preview with the user before starting apply.
+
+All three offline suites, Bash syntax checks and whitespace checks passed on 14 December 2026. The 66-row fixture produced 58 found apps and eight missing defaults. Both previews had identical output and probe logs. The tests found no unexpected commands or changed inputs. Incomplete Flatpak identities, duplicate rows and changed catalog data all prevented an install proposal for the affected app.
+
+Running `bash scripts/app-installer.sh --defaults` from the checkout, or using its absolute path elsewhere, previews the defaults. The read-only check from outside the checkout on `kfedora` exited 0 with eight proposals and 21 skips. The seven [different-source selections](audit-v1/todo.md#task-10-verify-the-full-audit-offline) were all skipped. The preview checks local evidence and tool availability. Remote availability, repository trust and release verification remain deferred. No installation path is enabled.
 
 ## Task 3. Serialize apply runs
 
