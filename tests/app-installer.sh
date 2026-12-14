@@ -1329,16 +1329,38 @@ cp full.json "$catalog"
 jq -e '
     [.apps[] | select(.default) | .preferred] as $defaults
     | ($defaults | length) == 29 and
+      ([.apps[] | select(.default == false and .preferred.type != "file")] | length) == 25 and
+      ([.apps[] | select(.preferred.type == "file")] | length) == 12 and
       ([$defaults[] | select(.type=="dnf")] | length) == 15 and
       ([$defaults[] | select(.type=="flatpak" and .scope=="system" and .remote=="flathub")] | length) == 12 and
       ([$defaults[] | select(.type=="cargo")] | length) == 2
-' "$catalog" >/dev/null || fail 'defaults by source'
+' "$catalog" >/dev/null || fail 'catalog selection counts and default sources'
 preview 0 '' --defaults
 cmp first out || fail 'recreated handoff differs from preview'
 no_attempts() {
-    ! grep -Eq '^(cargo |config |resolve |commit |fetch |signature )|flatpak (remotes|remote-info|install)' home/calls &&
+    ! grep -Eq '^(cargo |config |resolve |commit |fetch |signature |pipx |npm (view|install))|go install |flatpak (remotes|remote-info|install)' home/calls &&
         ! grep -q 'Attempt ·' out
 }
+
+# Menu order comes from stdin even when the full catalog order and labels
+# change. Defaults still follow catalog order, including the renamed row.
+menu=$(jq -c '[.apps[] | select(.preferred.type!="file") | .id] + ["czkawka","krokiet"]' full.json)
+jq '.apps |= reverse | (.apps[] | select(.id=="qalc").name) = "Renamed calculator"' full.json >"$catalog"
+before=$(fixture_state)
+reject "$(jq -c '[.apps[].id]' full.json)" --apply
+preview 0 "$menu"
+[[ $(grep -c ' · skip · ' out) == 46 && $(grep -c ' · would install · ' out) == 8 ]] &&
+    grep -Fq 'Renamed calculator (qalc) · would install · dnf qalculate' out && no_attempts ||
+    fail 'full menu preview'
+sed -nE 's/.*\(([a-z0-9-]+)\) · (skip|would install) · .*/\1/p' out >menu-ids
+diff -u <(jq -r '.apps[] | select(.preferred.type!="file") | .id' full.json) menu-ids ||
+    fail 'menu order or alias resolution'
+preview 0 "$menu" --defaults
+sed -nE 's/.*\(([a-z0-9-]+)\) · (skip|would install) · .*/\1/p' out >default-ids
+diff -u <(jq -r '.apps[] | select(.default) | .id' "$catalog") default-ids &&
+    no_attempts && [[ $(fixture_state) == "$before" ]] || fail 'reordered defaults or preview writes'
+cp full.json "$catalog"
+
 apply_check 0 "$others"
 [[ $(grep -c ' · skip · .*different-source' out) == 7 ]] && no_attempts ||
     fail 'existing different-source apps must suppress every method'
@@ -1369,6 +1391,10 @@ apply_check 0 '' --defaults
 [[ $(grep -c ' · skip · ' out) == 29 && $(grep -c '^[^ ]' out) == 29 ]] && no_attempts ||
     fail 'second apply requested transactions'
 [[ $(fixture_state) == "$before" ]] || fail 'rerun changed the installed inventory or project'
+opt_ins=$(jq -c '[.apps[] | select(.default == false and .preferred.type != "file") | .id]' full.json)
+apply_check 0 "$opt_ins"
+[[ $(grep -c ' · skip · ' out) == 25 && $(grep -c '^[^ ]' out) == 25 && ! -s err ]] &&
+    no_attempts && [[ $(fixture_state) == "$before" ]] || fail 'existing opt-ins changed the inventory'
 
 # A user prefix with a space and two scopes providing different commands.
 mv bin/npm audit-npm
