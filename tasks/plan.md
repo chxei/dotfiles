@@ -1,6 +1,6 @@
 # Fedora catalog changes and application audit
 
-Implementation verified · [Final review](todo.md#final-review) pending · Based on the [approved catalog changes](../spec/SPEC-app-catalog-variants.md), [audit specification](../spec/SPEC-app-audit.md) and [capability map](../spec/capability-map.md).
+Implementation verified · [Final review](todo.md#final-review) approved on 14 December 2026 · Based on the [approved catalog changes](../spec/SPEC-app-catalog-variants.md), [audit specification](../spec/SPEC-app-audit.md) and [capability map](../spec/capability-map.md).
 
 ## Outcome
 

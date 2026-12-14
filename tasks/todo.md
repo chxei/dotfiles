@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-Audit implemented and verified · Ready for final review · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Audit implemented, verified and approved · [Installer handoff](#installer-handoff) · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -128,6 +128,10 @@ The live terminal and JSON reports both exited 0 and agreed on all 66 rows. They
 ### Final review
 
 - [x] Check the [seven audit criteria](../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
-- [ ] Review the report with the user. Carry the [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app) and catalog source restrictions into the future installer specification. Stop before implementation of that module.
+- [x] The user reviewed and approved the audit report on 14 December 2026.
+
+### Installer handoff
+
+Next, draft `spec/SPEC-app-installer.md` for review. Cover previews, package managers and verified manual downloads in one module. Use the [source priorities](../spec/SPEC-app-catalog.md#installation-source-priority), [variant and repository rules](../spec/SPEC-app-catalog-variants.md#success-criteria) and [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app). Stop before implementation. The [restore menu](../spec/capability-map.md) follows the installer.
 
 For the installer review, the seven source differences above all count as existing installs. Skip them. Only a selected, installable ID with a fresh, fully checked `missing` result is eligible. Respect each source's repository restrictions. Retry only an approved fallback after a failed attempt and freshly confirmed absence. Stop on success, residue or uncertainty. Never execute detection alternatives.
