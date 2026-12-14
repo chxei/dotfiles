@@ -1,0 +1,47 @@
+# Fedora application restore menu checklist
+
+Draft for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-restore-menu.md) · [Installer contract](../spec/SPEC-app-installer.md#commands-and-selection)
+
+Run the [offline checks](plan.md#verification) after each task. Record results at each checkpoint. Use a recording installer in an isolated project for every preview and apply.
+
+## Task 1. Preview a selection
+
+**Dependencies** — None. **Scope** — S. **Files** — `scripts/restore-menu.sh`, `tests/restore-menu.sh`.
+
+- [ ] Accept no arguments, require an interactive terminal, locate the project from any working directory and validate the full catalog. Show one keyboard-scrollable checklist with visible IDs, names, preferred types, Space instructions, **Preview** and **Cancel**.
+- [ ] Collect only distinct displayed IDs, order them by catalog and recheck the catalog before preview. Send one JSON array on stdin with no arguments. Show both installer streams, preserve exits 0 and 1 and stop on errors. Keep apply unavailable.
+- [ ] **Verify** the 66-record fixture gives 54 rows, 29 checked and 25 unchecked, with one Krokiet and zero detection-only rows. From another directory, test untouched defaults and only `["bottom","jdk-latest"]`. Reverse tag order, then reorder the catalog and rename apps using quotes, spaces, shell expressions and leading dashes. Expect literal labels and catalog order.
+
+## Task 2. Handle invalid or cancelled input
+
+**Dependencies** — 1. **Scope** — S. **Files** — `scripts/restore-menu.sh`, `tests/restore-menu.sh`.
+
+- [ ] Discard output from Cancel or Esc. Distinguish both from a widget error. Report an accepted empty selection or no installable rows, then finish without preview or confirmation.
+- [ ] Reject the entire selection on bad tags. Stop on a missing tool, terminal failure, invalid or changed catalog, fatal preview or unexpected status. Keep diagnostics separate from selected IDs.
+- [ ] **Verify** zero installer calls for early exits, including mixed valid and invalid tags, duplicates, hidden IDs and catalog changes while choosing. Simulate conflicting dialog environment settings, interruption and EOF. Confirm preview exits 2 and unexpected exits stop with status 2 and no follow-up call.
+
+### Review after Tasks 1–2
+
+- [ ] Compare the preview calls, streams and exits with the [selection requirements](../spec/SPEC-restore-menu.md#choose-applications). Confirm no writes to the catalog, no saved selections and zero apply calls.
+- [ ] Review the preview with the user before enabling installation.
+
+## Task 3. Confirm installation
+
+**Dependencies** — 2 and preview review. **Scope** — S. **Files** — `scripts/restore-menu.sh`, `tests/restore-menu.sh`.
+
+- [ ] Leave the report readable until the user continues. After preview 0 or 1, show the [confirmation prompt](../spec/SPEC-restore-menu.md#preview-and-confirmation) with **No** focused. Explain fresh checks and warn about review findings on 1. No or Esc returns the preview status.
+- [ ] When the user chooses **Install**, compare the catalog again. Only if it still matches, send the identical JSON array with `--apply` as the only argument. Preserve installer output, errors and partial results. Never retry.
+- [ ] **Verify** recorded arguments, stdin and order for both preview statuses, declined and confirmed runs, apply exits 0, 1, 2 and unexpected exits. Expect zero apply calls if the catalog disappears, a fallback changes during confirmation, the prompt fails or input is interrupted.
+
+## Task 4. Exercise the terminal flow
+
+**Dependencies** — 3. **Scope** — S. **Files** — `tests/restore-menu.sh`, `scripts/restore-menu.sh` if adjustments are needed.
+
+- [ ] Exercise real `dialog` at 80×24 against the recording installer. Reach the final row, toggle with Space, preview more than a screen of output and read it before continuing. Confirm Enter on **No** declines, Esc works at both widgets and explicit **Install** reaches the recorder exactly once for apply.
+- [ ] Repeat from a different directory and start a second session. Confirm fresh defaults, preserved diagnostics and unchanged project inputs. Trap direct audit, manager, network, elevation and legacy script calls.
+- [ ] **Verify** the [five acceptance groups](../spec/SPEC-restore-menu.md#testing-strategy-and-success-criteria). Record terminal observations separately from simulated responses and identify any behavior that could not be exercised.
+
+### Final review
+
+- [ ] Record the offline results, the keyboard checks and the limits of simulated installation.
+- [ ] Review the completed restore menu with the user.
