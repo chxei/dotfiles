@@ -4,6 +4,7 @@ set -uo pipefail
 labels=()
 next=0
 attempting=0
+cancelled=0
 fatal() {
     trap '' INT TERM HUP
     printf 'app-installer: %s\n' "$*" >&2
@@ -95,46 +96,122 @@ check_app() {
 verify_cargo() {
     # The audit checks the recorded executables. Also tie that evidence to
     # the exact attempted crate and root, including crates with renamed bins.
-    jq -e --argjson source "$1" --arg prefix "$2/bin/" '
-        .copy.source == $source and any(.copy.paths[]; startswith($prefix))
-    ' <<<"$evidence" >/dev/null
+    local source=$1 root=$2
+    shift 2
+    jq -e --argjson source "$source" --arg prefix "$root/bin/" '
+        [.copy.paths[]? | select(startswith($prefix))] as $bins
+        | .copy.source == $source and $bins != [] and ($bins - $ARGS.positional) == $bins
+    ' --args "$@" <<<"$evidence" >/dev/null
 }
 
-apply_app() {
-    local source method package root status=0
-    check_app
-    if ! jq -e '.missing' <<<"$evidence" >/dev/null; then
-        if jq -e '.found' <<<"$evidence" >/dev/null; then
-            observation="skip · $observation"
-        fi
-        printf '%s · %s\n' "$label" "$observation"
-        jq -e '.review | not' <<<"$evidence" >/dev/null
-        return
+# An audit cannot see an unrecorded executable. Include dotfiles, installation
+# records and link identities, excluding unrelated registry and build caches.
+cargo_state() (
+    local root=$1 file
+    local -a files=()
+    [[ $root == /* && ! -L $root/bin && ! -L $root/.crates2.json && ! -L $root/.crates.toml ]] ||
+        return 1
+    if [[ -e $root/bin ]]; then
+        [[ -d $root/bin && -r $root/bin && -x $root/bin && -w $root/bin ]] || return 1
     fi
-    source=$(jq -c '.preferred' <<<"$app") || fatal 'invalid source'
-    method=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
-    if [[ $method != cargo ]] || ! command -v cargo >/dev/null; then
-        printf '%s · blocked · %s installation unavailable\n' "$label" "$method"
+    shopt -s nullglob dotglob
+    for file in "$root"/.crates2.json "$root"/.crates.toml "$root"/bin/*; do
+        [[ -e $file || -L $file ]] || continue
+        [[ -f $file ]] || return 1
+        files+=("$file")
+    done
+    if (( ${#files[@]} )); then
+        stat -c '%d:%i:%f:%y:%z:%N' -- "${files[@]}" || return 1
+        sha256sum -- "${files[@]}" || return 1
+    fi
+)
+
+# jq -e returns 0 for a completed build, 1 for a confirmed compiler error
+# and a different status for incomplete or conflicting messages. Cargo's
+# own exit 101 alone also covers registry and trust errors.
+cargo_build_result() {
+    jq -es '
+        select(.[-1].reason == "build-finished" and
+            all(.[:-1][]; .reason | IN("compiler-artifact","compiler-message","build-script-executed")))
+        | [.[] | select(.reason == "compiler-message" and .message.level == "error")] as $errors
+        | if .[-1].success == true and $errors == [] then true
+          elif .[-1].success == false and any($errors[]; .message.code.code // "" | test("^E[0-9]{4}$"))
+          then false else empty end
+    ' >/dev/null
+}
+
+# Return 0 for verified success, 1 to stop for review, and 3 only when
+# this attempt failed cleanly and the post-install audit confirmed absence.
+install_cargo() {
+    local source=$1 method package root status before after reason
+    local -a outcome existing
+    if ! command -v cargo >/dev/null; then
+        printf '%s · blocked · cargo unavailable\n' "$label"
         return 1
     fi
     package=$(jq -r '.package' <<<"$source") || fatal 'invalid package'
     root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}
-    if [[ $root != /* || -L $root/bin || -L $root/.crates2.json || -L $root/.crates.toml ]]; then
-        printf '%s · blocked · unsafe Cargo root\n' "$label"
+    if ! before=$(cargo_state "$root"); then
+        printf '%s · blocked · cannot safely check Cargo installation files\n' "$label"
         return 1
     fi
+    existing=("$root"/bin/*)
     check_catalog
     method="cargo $package"
     printf '  Attempt · %s --locked\n' "$method"
     attempting=1
-    cargo install --locked --root "$root" --message-format=json "$package" </dev/null >/dev/null || status=$?
+    cargo install --locked --root "$root" --message-format=json "$package" </dev/null | cargo_build_result
+    outcome=("${PIPESTATUS[@]}")
+    status=${outcome[0]}
     check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
     attempting=0
-    if (( status == 0 )) && verify_cargo "$source" "$root"; then
-        printf '%s · installed · %s\n' "$label" "$observation"
-        return 0
+    if (( status == 0 )); then
+        if (( outcome[1] == 0 )) && verify_cargo "$source" "$root" "${existing[@]}"; then
+            printf '%s · installed · %s\n' "$label" "$observation"
+            return 0
+        fi
+        reason='installation could not be verified'
+    elif ! after=$(cargo_state "$root"); then
+        reason='cannot recheck installation files'
+    elif [[ $before != "$after" ]]; then
+        reason='installation files changed'
+    elif (( status == 101 && outcome[1] == 1 )) && jq -e '.missing' <<<"$evidence" >/dev/null; then
+        printf '  %s · clean build failure · unchanged installation files · %s\n' "$method" "$observation"
+        return 3
+    else
+        reason='clean failure not confirmed'
     fi
-    printf '%s · review · %s exited %d · %s\n' "$label" "$method" "$status" "$observation"
+    printf '%s · review · %s exited %d · %s · %s\n' "$label" "$method" "$status" "$reason" "$observation"
+    return 1
+}
+
+apply_app() {
+    local methods source type result tried=0
+    methods=$(jq -c '.preferred, .fallbacks[]?' <<<"$app") || fatal 'invalid sources'
+    while IFS= read -r source; do
+        check_app
+        if ! jq -e '.missing == true' <<<"$evidence" >/dev/null; then
+            if (( tried )); then
+                printf '%s · review · evidence changed before fallback · %s\n' "$label" "$observation"
+                return 1
+            fi
+            if jq -e '.found' <<<"$evidence" >/dev/null; then
+                observation="skip · $observation"
+            fi
+            printf '%s · %s\n' "$label" "$observation"
+            jq -e '.review | not' <<<"$evidence" >/dev/null
+            return
+        fi
+        type=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
+        case $type in
+            cargo) install_cargo "$source"; result=$? ;;
+            *) printf '%s · blocked · %s installation unavailable\n' "$label" "$type"; return 1 ;;
+        esac
+        (( result == 3 )) || return "$result"
+        tried=1
+    done <<<"$methods"
+    printf '%s · failed · clean failure · no methods remaining\n' "$label"
     return 1
 }
 
@@ -142,7 +219,7 @@ app_lines=$(jq -c '.[]' <<<"$selected") || fatal 'cannot read selection'
 mapfile -t apps <<<"$app_lines"
 names=$(jq -r '.[] | "\(.name) (\(.id))"' <<<"$selected") || fatal 'cannot read names'
 mapfile -t labels <<<"$names"
-trap 'fatal "cancelled"' INT TERM HUP
+trap 'if (( attempting )); then cancelled=1; else fatal "cancelled"; fi' INT TERM HUP
 
 # Lock the user's existing home directory across checkouts. No lock file to
 # replace or unlink. The descriptor stays open through the last verification.

@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Apply in progress · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Cargo and fallback handling ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -12,7 +12,7 @@ Each task includes the [standard offline checks](plan.md#verification). The veri
 - [x] Preview a small selection through the real JSON audit. Show names, IDs, decisions, evidence and exact sources. Only a fully checked absence can produce a proposed install. Empty selections succeed without probing.
 - [x] **Verify** from another directory with opt-ins, both Krokiet IDs, reordered or renamed records and empty defaults. Reject absent, malformed or multiple input documents, positional IDs in both modes, unknown options, missing tools and mixed selections containing invalid or detection-only IDs. Expect exit 2 with no probes.
 
-The catalog, audit and initial installer suites and both installer syntax checks passed. The isolated preview used the real audit against a renamed test catalog. Invalid input and empty selections made zero inventory calls. Installation remains disabled.
+The catalog, audit and initial installer suites and both installer syntax checks passed. The isolated preview used the real audit against a renamed test catalog. Invalid input and empty selections made zero inventory calls. Installation was disabled at this stage.
 
 ## Task 2. Replay the audit handoff
 
@@ -29,7 +29,7 @@ The catalog, audit and initial installer suites and both installer syntax checks
 
 All three offline suites, Bash syntax checks and whitespace checks passed on 14 December 2026. The 66-row fixture produced 58 found apps and eight missing defaults. Both previews had identical output and probe logs. The tests found no unexpected commands or changed inputs. Incomplete Flatpak identities, duplicate rows and changed catalog data all prevented an install proposal for the affected app.
 
-Running `bash scripts/app-installer.sh --defaults` from the checkout, or using its absolute path elsewhere, previews the defaults. The read-only check from outside the checkout on `kfedora` exited 0 with eight proposals and 21 skips. The seven [different-source selections](audit-v1/todo.md#task-10-verify-the-full-audit-offline) were all skipped. The preview checks local evidence and tool availability. Remote availability, repository trust and release verification remain deferred. No installation path is enabled.
+Running `bash scripts/app-installer.sh --defaults` from the checkout, or using its absolute path elsewhere, previews the defaults. The read-only check from outside the checkout on `kfedora` exited 0 with eight proposals and 21 skips. The seven [different-source selections](audit-v1/todo.md#task-10-verify-the-full-audit-offline) were all skipped. The preview checks local evidence and tool availability. Remote availability, repository trust and release verification remain deferred. No installation path was enabled at this checkpoint.
 
 ## Task 3. Serialize apply runs
 
@@ -55,13 +55,20 @@ All offline checks passed with a simulated Cargo manager in a private root conta
 
 **Dependencies** — 4. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
-- [ ] Attempt each approved method at most once in catalog order. Require positive clean failure evidence and a fresh fully checked absence before advancing. Compare post-install evidence with the actual attempted source, including a valid `other` match.
-- [ ] Block missing prerequisites, denied authorization, integrity failures, interruption, uncertain results and changes to installation records or executables. Exhaustion reports failure. No cleanup to permit a retry.
-- [ ] **Verify** multiple ordered fallback crates on a synthetic app. Check the call sequence for clean build failure, exhaustion, residue despite `missing`, a new copy, unchecked evidence, successful command with failed verification and cancellation. Trap all alternatives.
+- [x] Attempt each approved method at most once in catalog order. Require positive clean failure evidence and a fresh fully checked absence before advancing. Compare post-install evidence with the actual attempted source, including a valid `other` match.
+- [x] Block missing prerequisites, denied authorization, integrity failures, interruption, uncertain results and changes to installation records or executables. Exhaustion reports failure. No cleanup to permit a retry.
+- [x] **Verify** multiple ordered fallback crates on a synthetic app. Check the call sequence for clean build failure, exhaustion, residue despite `missing`, a new copy, unchecked evidence, successful command with failed verification and cancellation. Trap all alternatives.
 
 ### Review after Tasks 3–5
 
-- [ ] Inspect the audit and transaction order. Demonstrate that a nonzero exit plus an empty audit cannot authorize the next method. Confirm a rerun skips existing copies.
+- [x] Inspect the audit and transaction order. Demonstrate that a nonzero exit plus an empty audit cannot authorize the next method. Confirm a rerun skips existing copies.
+- [ ] Review the Cargo results with the user before enabling verified downloads.
+
+**Current behavior.** Preview is still the default. With `--apply`, Cargo can install a missing crate in the selecting user's audited root. Other methods report a block. Krokiet's GitHub fallback cannot download anything yet. A competing apply run using the same home exits before probing.
+
+**Evidence for a retry.** Require Cargo exit 101, a numbered Rust compiler error and a single unsuccessful build completion in Cargo's JSON stream. Compare the installed executables and tracking files before and after the failure using file metadata and SHA-256. Require a complete post-attempt audit confirming absence, then check again before starting the next method. Inconclusive failures stay under review.
+
+**Offline results.** All three suites, both installer syntax checks and whitespace checks passed. The real audit and a simulated Cargo command showed two clean failures followed by one verified fallback with `different-source`. The next run skipped that installation. Unexpected files, altered records, stale executables, conflicting build output, interruption, an unchecked inventory and a copy appearing between attempts each stopped the sequence. No live transaction, elevation or HTTP request ran. Actual Cargo build output and network behavior remain untested on the workstation.
 
 ## Task 6. Install a verified executable
 

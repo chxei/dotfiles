@@ -350,6 +350,10 @@ mv project/scripts/app-audit.sh project/scripts/real-audit.sh
 cat >project/scripts/app-audit.sh <<'SH'
 echo audit >>"$HOME/calls"
 case $(<../mode) in
+    race)
+        count=$(<../count)
+        echo $((count + 1)) >../count
+        if (( count == 3 )); then cp ../bin/forbidden "$HOME/competing"; fi ;;
     hold) echo ready >../ready; read -r -t 8 <../gate || exit 2 ;;
     fatal) [[ ! -f ../once ]] || exit 2; : >../once ;;
     cancel) kill -TERM "$(<"$HOME/pid")" ;;
@@ -389,6 +393,8 @@ apply_check 0 '' --defaults
 
 # Only the fake Cargo command can write under this private installation root.
 mv bin/cargo disabled-cargo
+mv bin/sha256sum disabled-sha
+ln -s "$(command -v sha256sum)" bin/sha256sum
 cat >bin/cargo <<'SH'
 #!/bin/bash
 set -eu
@@ -403,10 +409,34 @@ echo "cargo $crate" >>"$HOME/calls"
 case $crate in
     bottom) bin=btm ;;
     krokiet) bin=krokiet ;;
+    first|second|third) bin=$crate ;;
     *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
 esac
 mode=$(<"$HOME/cargo-mode")
-if [[ -e $root/bin/$bin || -L $root/bin/$bin ]]; then
+case $mode in
+    ordered) if [[ $crate != third ]]; then mode=build; fi ;;
+    wrong) crate=third; bin=third ;;
+    stale) bin=old-btm ;;
+    unchecked) echo 'bad' >"$root/.crates2.json"; mode=build ;;
+    appeared) cp "$HOME/../bin/forbidden" "$HOME/competing"; mode=build ;;
+esac
+case $mode in
+    unknown) exit 101 ;;
+    cancelled) exit 130 ;;
+    signal) kill -TERM "$(<"$HOME/pid")"; exit 101 ;;
+    corrupt) echo 'not a Cargo message'; exit 101 ;;
+    build|residue|record|interrupted|ambiguous)
+        echo '{"reason":"compiler-message","message":{"level":"error","code":{"code":"E0308"}}}'
+        echo '{"reason":"build-finished","success":false}'
+        case $mode in
+            residue) echo partial >"$root/bin/.partial" ;;
+            record) echo changed >>"$root/.crates.toml" ;;
+            interrupted) exit 130 ;;
+            ambiguous) echo '{"reason":"build-finished","success":true}' ;;
+        esac
+        exit 101 ;;
+esac
+if [[ $mode != stale && ( -e $root/bin/$bin || -L $root/bin/$bin ) ]]; then
     echo 'binary already exists' >&2
     exit 101
 fi
@@ -415,10 +445,14 @@ jq --arg crate "$crate" --arg bin "$bin" \
     '.installs["\($crate) 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)"] = {bins:[$bin]}' \
     "$root/.crates2.json" >"$HOME/new-records"
 cat "$HOME/new-records" >"$root/.crates2.json"
-if [[ $mode != broken ]]; then
+if [[ $mode != broken && $mode != stale ]]; then
     cp "$HOME/../bin/forbidden" "$root/bin/$bin"
 fi
-echo '{"reason":"build-finished","success":true}'
+if [[ $mode == contradictory ]]; then
+    echo '{"reason":"build-finished","success":false}'
+else
+    echo '{"reason":"build-finished","success":true}'
+fi
 SH
 chmod +x bin/cargo
 ln -s "$(command -v cp)" bin/cp
@@ -437,6 +471,7 @@ grep -Eq '^AnyDesk .*blocked' out && grep -Eq '^Bottom .*installed.*cargo bottom
 apply_check 0 '["bottom","krokiet"]'
 [[ $(grep -c ' · skip · ' out) == 2 ]] && ! grep -q '^cargo ' home/calls || fail 'Cargo rerun'
 mv "$root/bin/btm" "$root/bin/other"
+mv "$root/bin/krokiet" saved-krokiet
 echo '{"installs":{}}' >"$root/.crates2.json"
 for mode in empty broken; do
     echo "$mode" >home/cargo-mode
@@ -449,4 +484,75 @@ echo unrelated >"$root/bin/btm"
 apply_check 1 '["bottom"]'
 [[ $(<"$root/bin/btm") == unrelated && $(grep -c '^audit' home/calls) == 2 ]] ||
     fail 'unrelated executable collision'
-echo 'Cargo verification checks passed'
+mv "$root/bin/btm" "$root/bin/old-btm"
+chmod +x "$root/bin/old-btm"
+for mode in unknown corrupt ambiguous residue record; do
+    echo "$mode" >home/cargo-mode
+    apply_check 1 '["bottom"]'
+    grep -Eq '^Bottom .*review.*confirmed missing' out && [[ $(grep -c '^audit' home/calls) == 2 ]] ||
+        fail "inconclusive failure: $mode"
+    if [[ $mode == record || $mode == residue ]]; then
+        grep -q 'installation files changed' out || fail 'unexplained Cargo residue'
+    fi
+done
+[[ -s $root/bin/.partial && -s $root/.crates.toml ]] || fail 'residue was removed'
+echo build >home/cargo-mode
+apply_check 1 '["bottom"]'
+grep -Eq '^Bottom .*failed.*clean.*no .*remaining' out || fail 'clean failure exhausted'
+for mode in cancelled signal interrupted; do
+    echo "$mode" >home/cargo-mode
+    apply_check 2 '["bottom","krokiet"]'
+    grep -Eq '^Bottom .*review' out && grep -Eq '^Krokiet .*unprocessed' out &&
+        [[ $(grep -c '^audit' home/calls) == 2 ]] || fail "cancellation: $mode"
+done
+
+echo build >home/cargo-mode
+apply_check 1 '["czkawka","krokiet"]'
+grep -Eq '^Krokiet .*blocked.*download' out && [[ $(grep -c '^cargo ' home/calls) == 1 ]] ||
+    fail 'download must remain blocked before Task 6'
+USER_APPS=$'com.github.qarmin.czkawka\tflathub'
+apply_check 1 '["krokiet"]'
+grep -q 'migration review' out && ! grep -q '^cargo ' home/calls || fail 'GTK suppresses apply'
+USER_APPS=''
+
+# A renamed app with two fallback methods, a file and a forbidden crate.
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"demo","name":"Demo","default":true,
+  "preferred":{"type":"cargo","package":"first"},
+  "fallbacks":[{"type":"cargo","package":"second"},{"type":"cargo","package":"third"}],
+  "alternatives":[{"type":"cargo","package":"evidence"},{"type":"file","root":"home","path":"competing"}]}]}
+JSON
+echo ordered >home/cargo-mode
+apply_check 0 '' --defaults
+expected=$'audit\ncargo first\naudit\naudit\ncargo second\naudit\naudit\ncargo third\naudit'
+[[ $(<home/calls) == "$expected" ]] || fail 'method and audit order'
+[[ $(grep -c '^Demo ' out) == 1 && $(grep -c 'clean build failure' out) == 2 ]] &&
+    grep -Eq '^Demo .*installed.*cargo third.*different-source' out || fail 'verified fallback'
+apply_check 0 '' --defaults
+[[ $(<home/calls) == audit ]] && grep -Eq 'skip.*cargo third' out || fail 'fallback rerun'
+mv "$root/bin/third" saved-third
+echo '{"installs":{}}' >"$root/.crates2.json"
+echo build >home/cargo-mode
+apply_check 1 '' --defaults
+[[ $(<home/calls) == "$expected" ]] && grep -Eq '^Demo .*failed.*no .*remaining' out ||
+    fail 'ordered exhaustion'
+for mode in empty unknown corrupt ambiguous record residue wrong appeared unchecked stale contradictory; do
+    echo "$mode" >home/cargo-mode
+    apply_check 1 '' --defaults
+    [[ $(<home/calls) == $'audit\ncargo first\naudit' ]] && grep -Eq '^Demo .*review' out ||
+        fail "unjustified retry: $mode"
+    echo '{"installs":{}}' >"$root/.crates2.json"
+    if [[ -e home/competing ]]; then mv home/competing saved-competing; fi
+    if [[ -e $root/bin/first ]]; then mv "$root/bin/first" saved-first; fi
+done
+mv bin/cargo absent-cargo
+apply_check 1 '' --defaults
+[[ $(<home/calls) == audit ]] && grep -q 'blocked' out || fail 'missing manager triggered retry'
+mv absent-cargo bin/cargo
+echo race >mode
+echo 1 >count
+echo build >home/cargo-mode
+apply_check 1 '' --defaults
+[[ $(<home/calls) == $'audit\ncargo first\naudit\naudit' ]] && grep -q 'home/competing' out ||
+    fail 'new copy appeared between attempts'
+echo 'Installer checks passed'
