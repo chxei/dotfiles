@@ -209,7 +209,7 @@ mkdir -p data/bin/appimages opt home/.local/bin home/go/bin home/node_modules
 cat >bin/mountpoint <<'SH'
 #!/bin/bash
 echo "$0 $*" >>"$HOME/calls"
-[[ $* == "-q -- ${HOME%/*}/data" && -d ${HOME%/*}/data ]]
+[[ $* == "-q -- ${HOME%/*}/data" && -d ${HOME%/*}/data && ! -e $HOME/unmounted ]]
 SH
 cat >bin/npm <<'SH'
 #!/bin/bash
@@ -556,7 +556,7 @@ apply_check 1 '' --defaults
 echo normal >mode
 mv bin/curl disabled-curl
 mv bin/mktemp disabled-mktemp
-for tool in mktemp rm rmdir chmod ln; do
+for tool in mktemp rm rmdir chmod ln mv; do
     ln -s "$(command -v "$tool")" "bin/$tool"
 done
 cat >bin/curl <<'SH'
@@ -570,9 +570,24 @@ case ${!#} in
     *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
 esac
 echo "fetch $name" >>"$HOME/calls"
-[[ $* == "-q --fail --silent --show-error --location --proto =https --proto-redir =https --header Accept: $accept --write-out %{response_code} "* ]] ||
+[[ $# == 16 && $* == "-q --fail --silent --show-error --location --proto =https --proto-redir =https --header Accept: $accept --write-out %{response_code} --output "* &&
+    $(stat -Lc %a -- "${15%/*}") == 700 ]] ||
     { echo "$*" >>"$HOME/unsafe"; exit 2; }
 cat "$work/$name" >"${15}"
+if [[ $name == asset ]]; then
+    case $(<"$work/http-mode") in
+        downgrade) exit 1 ;;
+        certificate) exit 60 ;;
+        redirect) printf 302; exit 0 ;;
+        partial) printf 206; exit 0 ;;
+        cancel) kill -TERM "$(<"$HOME/pid")" ;;
+        appeared) cp "$work/bin/forbidden" "$HOME/another" ;;
+        moved) mv "$HOME/tools" "$HOME/moved"; ln -s elsewhere "$HOME/tools" ;;
+        symlink) ln -s elsewhere "$HOME/tools/demo.AppImage" ;;
+        unmount) : >"$HOME/unmounted" ;;
+        change) printf '%s\n' "$(<"$work/change")" >apps.json ;;
+    esac
+fi
 printf 200
 SH
 chmod +x bin/curl
@@ -589,6 +604,7 @@ release_fixture() {
 
 jq '.apps |= map(select(.id=="krokiet"))' full.json >"$catalog"
 echo qarmin/czkawka >repository
+echo normal >http-mode
 cp bin/forbidden asset
 release_fixture linux_krokiet_x86_64
 cp latest valid-release
@@ -617,4 +633,86 @@ cmp asset "$target" && [[ -x $target && ! -L $target ]] &&
     fail 'verified Krokiet fallback'
 apply_check 0 '' --defaults
 ! grep -Eq '^(cargo |fetch )' home/calls || fail 'existing Krokiet triggered an attempt'
+
+no_stage() {
+    [[ -z $(find data home opt -name '.app-installer.*' -print -quit) ]] || fail 'staging leak'
+}
+
+no_stage
+mv "$target" saved-target
+echo unmount >http-mode
+apply_check 1 '' --defaults
+[[ ! -e $target ]] && grep -q 'data mount unavailable' out || fail 'lost mount'
+no_stage
+apply_check 1 '' --defaults
+! grep -Eq '^(cargo |fetch )' home/calls || fail 'unmounted root caused network access'
+mv home/unmounted saved-unmounted
+
+# A preferred download retains the offline audit's uncertainty even after
+# successful digest verification. It must never invoke a later fallback.
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"demo","name":"Demo","default":true,
+  "preferred":{"type":"download","provider":"github","format":"appimage",
+      "asset":"Demo.AppImage","repository":"test/other","root":"home","path":"tools/demo.AppImage"},
+  "fallbacks":[{"type":"download","provider":"github","format":"binary",
+      "asset":"Ignored","repository":"test/fallback","root":"home","path":"other"}],
+  "alternatives":[{"type":"file","root":"home","path":"another"}]}]}
+JSON
+cp "$catalog" appimage.json
+echo test/other >repository
+release_fixture Demo.AppImage
+mkdir home/elsewhere
+ln -s elsewhere home/tools
+apply_check 1 '' --defaults
+! grep -q '^fetch ' home/calls || fail 'symlinked parent'
+mv home/tools saved-link
+mkdir home/tools
+target=home/tools/demo.AppImage
+for mode in downgrade certificate redirect partial cancel change appeared symlink moved; do
+    echo "$mode" >http-mode
+    case $mode in
+        cancel|change) apply_check 2 '' --defaults ;;
+        *) apply_check 1 '' --defaults ;;
+    esac
+    no_stage
+    [[ $(grep -c '^fetch' home/calls) == 2 && ! -e $target ]] || fail "publication after $mode"
+    if [[ $mode == appeared ]]; then mv home/another saved-another; fi
+    if [[ $mode == symlink ]]; then
+        [[ -L $target ]] || fail 'replaced dangling symlink'
+        mv "$target" saved-symlink
+    fi
+    if [[ $mode == moved ]]; then
+        [[ ! -e home/moved/demo.AppImage && ! -e home/elsewhere/demo.AppImage ]] ||
+            fail 'published through a moved directory'
+        mv home/tools saved-redirect
+        mv home/moved home/tools
+    fi
+    cp appimage.json "$catalog"
+done
+echo normal >http-mode
+mv bin/chmod disabled-chmod
+apply_check 1 '' --defaults
+! grep -q '^fetch' home/calls || fail 'download started without publication prerequisites'
+mv disabled-chmod bin/chmod
+
+# Race the actual no-replace operation after all earlier path checks.
+mv bin/ln bin/real-ln
+cat >bin/ln <<'SH'
+#!/bin/bash
+echo occupied >"${!#}"
+exec "$HOME/../bin/real-ln" "$@"
+SH
+chmod +x bin/ln
+apply_check 1 '' --defaults
+[[ $(<"$target") == occupied ]] || fail 'overwrote a competing file'
+no_stage
+mv "$target" saved-occupied
+mv bin/real-ln bin/ln
+apply_check 1 '' --defaults
+cmp asset "$target" && [[ $(stat -c %a "$target") == 755 ]] &&
+    grep -q 'Verified executable' out && grep -q 'download origin unverified' out ||
+    fail 'preferred AppImage origin or permissions'
+no_stage
+apply_check 1 '' --defaults
+! grep -q '^fetch' home/calls || fail 'existing AppImage fetched again'
 echo 'Installer checks passed'

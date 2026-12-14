@@ -23,7 +23,7 @@ def proposal:
 def prerequisites:
   if .type == "dnf" then ["dnf5"]
   elif .type == "download" then
-    ["curl","sha256sum"] + (if .format == "rpm" then ["rpm","dnf5"] else [] end)
+    ($download_tools | split(" ")) + (if .format == "rpm" then ["rpm","dnf5"] else [] end)
   else [.type] end;
 
 def plan:

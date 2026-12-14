@@ -66,17 +66,19 @@ audit() {
     check_catalog
 }
 
+download_tools=(curl sha256sum realpath mktemp chmod ln rm rmdir)
 decisions() {
     local apps=$1 mode=$2
     shift 2
     printf '%s\n' "$report" |
-        jq -crs --argjson selected "$apps" --argjson apply "$mode" -f scripts/app-installer.jq --args "$@"
+        jq -crs --argjson selected "$apps" --argjson apply "$mode" --arg download_tools "${download_tools[*]}" \
+            -f scripts/app-installer.jq --args "$@"
 }
 
 if (( ! apply )); then
     audit
     available=()
-    for tool in dnf5 flatpak cargo go npm pipx curl sha256sum rpm; do
+    for tool in dnf5 flatpak cargo go npm pipx rpm "${download_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
     decisions "$selected" false "${available[@]}"
@@ -220,18 +222,19 @@ safe_parent() {
 }
 
 discard_stage() {
-    rm -f -- "$stage/latest" "$stage/asset" && rmdir -- "$stage"
+    rm -f -- "$stage/latest" "$stage/asset" &&
+        [[ $stage_name -ef $stage && ! -L $stage_name ]] && rmdir -- "$stage_name"
 }
 
 publish_payload() {
     check_app
     reason='installation evidence changed during staging'
     jq -e '.missing == true' <<<"$evidence" >/dev/null || return 1
-    reason='unsafe or changed destination'
-    safe_parent && [[ $parent -ef $pinned && ! -e $target && ! -L $target ]] || return 1
     reason='staged executable changed'
     [[ $(file_digest "$payload") == "$digest" ]] && chmod 0755 -- "$payload" || return 1
     check_catalog
+    reason='unsafe or changed destination'
+    safe_parent && [[ $parent -ef $pinned && ! -e $target && ! -L $target ]] || return 1
     (( ! cancelled )) || fatal 'download interrupted'
     reason='cannot publish without replacement'
     # An ordinary hard link on the same filesystem is atomic and fails if the
@@ -255,13 +258,19 @@ verify_download() {
 install_download() {
     local source=$1 info format repository asset root path parent target method
     local data=/run/media/chxei/data dir_fd pinned stage digest reason payload
-    local outcome=blocked
+    local tool stage_name stage_fd outcome=blocked
     info=$(jq -r '[.format,.repository,.asset,.root,.path] | @tsv' <<<"$source") || fatal 'invalid download'
     IFS=$'\t' read -r format repository asset root path <<<"$info"
     case $format in
         binary|appimage) ;;
         *) printf '%s · blocked · %s download unavailable\n' "$label" "$format"; return 1 ;;
     esac
+    for tool in "${download_tools[@]}"; do
+        if ! command -v "$tool" >/dev/null; then
+            printf '%s · blocked · missing %s\n' "$label" "$tool"
+            return 1
+        fi
+    done
     case $root in
         home) target=$HOME/$path ;;
         opt) target=/opt/$path ;;
@@ -279,12 +288,17 @@ install_download() {
     method="download $repository $asset"
     attempting=1
     if ! safe_parent || [[ ! $parent -ef $pinned ]] ||
-        ! stage=$(mktemp -d -- "$pinned/.app-installer.XXXXXXXX"); then
+        ! stage_name=$(mktemp -d -- "$pinned/.app-installer.XXXXXXXX"); then
         exec {dir_fd}<&-
         attempting=0
         printf '%s · blocked · cannot stage at %s\n' "$label" "$parent"
         return 1
     fi
+    if ! exec {stage_fd}<"$stage_name"; then
+        rmdir -- "$stage_name"
+        fatal 'cannot open private staging directory'
+    fi
+    stage=/proc/self/fd/$stage_fd
     trap discard_stage EXIT
     printf '  Attempt · %s → %s\n' "$method" "$target"
     payload=$stage/asset
@@ -293,7 +307,7 @@ install_download() {
     if [[ $outcome == review ]] && verify_download; then outcome=installed; fi
     discard_stage || fatal 'cannot remove private staging files'
     trap - EXIT
-    exec {dir_fd}<&-
+    exec {stage_fd}<&- {dir_fd}<&-
     (( ! cancelled )) || fatal 'download interrupted'
     attempting=0
     if [[ $outcome == installed ]]; then

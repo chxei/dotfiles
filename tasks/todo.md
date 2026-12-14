@@ -72,11 +72,13 @@ All offline checks passed with a simulated Cargo manager in a private root conta
 
 ## Task 6. Install a verified executable
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/github-asset.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/github-asset.jq`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
 - [x] Check the declared root, mount, parent paths and destination. Only then request GitHub's latest published stable release once. Require one exact uploaded asset, a positive integer ID and a valid SHA-256 digest. Fetch by that ID as octet-stream over verified HTTPS, including redirects.
-- [ ] Verify private bytes before changing permissions. Re-audit and recheck paths before atomically publishing a binary or approved AppImage without replacement. Check final bytes and execute permission. Report release, ID, digest and target. Preserve any `download origin unverified` finding and remove only private staging on exit.
-- [ ] **Verify** a clean Krokiet build failure, a fresh absence, one lookup of `qarmin/czkawka` and one fetch of `linux_krokiet_x86_64` to the declared data-bin path. Require zero requests on Cargo success or any existing copy. Reject unpublished or prerelease data, missing or duplicate assets, invalid fields, HTTPS downgrade, corruption, symlinks, mount loss and racing destinations.
+- [x] Verify private bytes before changing permissions. Re-audit and recheck paths before atomically publishing a binary or approved AppImage without replacement. Check final bytes and execute permission. Report release, ID, digest and target. Preserve any `download origin unverified` finding and remove only private staging on exit.
+- [x] **Verify** a clean Krokiet build failure, a fresh absence, one lookup of `qarmin/czkawka` and one fetch of `linux_krokiet_x86_64` to the declared data-bin path. Require zero requests on Cargo success or any existing copy. Reject unpublished or prerelease data, missing or duplicate assets, invalid fields, HTTPS downgrade, corruption, symlinks, mount loss and racing destinations.
+
+All three offline suites passed. After a simulated clean Cargo failure, Krokiet needed one latest release lookup and one asset fetch. The installed bytes matched the published digest and the next run skipped all attempts. The AppImage fixture retained its unverified origin. Tests covered bad metadata, certificate and redirect errors, corrupt bytes, a moved parent, a lost mount, a competing installation and a file created immediately before publication. No staging files remained after success, failure or cancellation.
 
 ## Task 7. Publish one verified archive member
 
