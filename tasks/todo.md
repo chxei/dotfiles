@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-DNF and local RPMs ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+Flatpak checks complete, default replay pending · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -131,9 +131,9 @@ On this workstation the effective configuration matched both Fedora channels, bo
 ### Review after Tasks 8–10
 
 - [x] Inspect target and dependency sources separately. Demonstrate that no action can enable a disabled source, accept an untrusted key, remove a package or bypass verification.
-- [ ] Review the DNF and local RPM results with the user before starting Flatpak.
+- [x] Review the DNF and local RPM results with the user before starting Flatpak.
 
-**Current behavior.** DNF5 receives one exact package request or a verified local RPM. The [transaction helper](../scripts/dnf-transaction.py) checks the effective sources, then parses the pending C-locale plan before the installer can answer its confirmation prompt. Unrecognized output or actions block confirmation. No DNF failure authorizes a fallback.
+**Behavior at the DNF checkpoint.** DNF5 receives one exact package request or a verified local RPM. The [transaction helper](../scripts/dnf-transaction.py) checks the effective sources, then parses the pending C-locale plan before the installer can answer its confirmation prompt. Unrecognized output or actions block confirmation. No DNF failure authorizes a fallback.
 
 **Local RPMs.** The helper copies the staged asset into a sealed Linux memory file, checks its SHA-256 again and requires `rpmkeys` to verify both signature and digests. RPM and DNF5 read the sealed bytes through the helper's open descriptor. The target must be the exact `x86_64` or `noarch` build from `@commandline`. Dependencies may only come from Fedora and Updates. A preferred download keeps the audit's unverified origin and requires review. The current catalog has no RPM downloads, so these cases use synthetic entries.
 
@@ -143,10 +143,14 @@ Real `rpmkeys` rejected an unsigned test package. In a disposable install root, 
 
 ## Task 11. Install exact Flatpak apps
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `tests/app-installer.sh`.
 
-- [ ] Verify the configured remote, enabled state and signature checks in the declared scope. Use `--app`, explicit `--system` or `--user`, the remote and exact ID. Verify the observed app, scope and remote after the transaction.
-- [ ] **Verify** both scopes, unavailable or untrusted remotes, runtimes, a wrong origin and pre-existing user copies. Foliate and Joplin may only install from system Flathub. Their RPMs or Joplin's AppImage must suppress installation.
+- [x] Verify the configured remote, enabled state and signature checks in the declared scope. Use `--app`, explicit `--system` or `--user`, the remote and exact ID. Verify the observed app, scope and remote after the transaction.
+- [x] **Verify** both scopes, unavailable or untrusted remotes, runtimes, a wrong origin and pre-existing user copies. Foliate and Joplin may only install from system Flathub. Their RPMs or Joplin's AppImage must suppress installation.
+
+The installer uses the selected scope's configured keyring and requires the catalog remote to resolve to `https://dl.flathub.org/repo/` with both commit and summary signatures enabled. Flatpak's remote listing omits summary verification, so the installer checks the scope's OSTree configuration too. It resolves the exact application reference and rechecks absence and trust before installing. The fresh audit and `flatpak info` must agree on the installed app, scope, remote and resolved reference.
+
+All three offline suites, syntax checks and whitespace checks passed. The fixtures covered both scopes, altered trust settings, other origins, a competing copy, partial results and cancellation. Existing RPMs, a user installation and Joplin's AppImage caused no installation requests. Read-only checks on this workstation found a trusted system Flathub remote and no trusted user Flathub remote. Remote lookups and installations were simulated.
 
 ## Task 12. Replay the defaults through apply
 

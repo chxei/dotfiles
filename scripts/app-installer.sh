@@ -394,6 +394,85 @@ run_dnf() {
     fi
 }
 
+trusted_flatpak_remote() {
+    local scope=$1 remote=$2 repo keys entries section='' line commits=0 summaries=0 status=0
+    if [[ $scope == system ]]; then
+        repo=${FLATPAK_SYSTEM_DIR:-/var/lib/flatpak}/repo
+    else
+        repo=${FLATPAK_USER_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/flatpak}/repo
+    fi
+    keys=$repo/$remote.trustedkeys.gpg
+    [[ $repo == /* && -f $repo/config && -r $repo/config && -f $keys && -s $keys && -r $keys ]] || return 1
+    entries=$(LC_ALL=C flatpak remotes "--$scope" --show-disabled --columns=name,url,options --json </dev/null) || status=$?
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    (( status == 0 )) || return 1
+    jq -se --arg remote "$remote" '
+        length == 1 and (.[0] | type == "array") and
+        ([.[0][] | select(.name == $remote)] |
+         length == 1 and .[0].url == "https://dl.flathub.org/repo/" and .[0].options == "")
+    ' <<<"$entries" >/dev/null || return 1
+
+    # Flatpak reports disabled remotes and no-gpg-verify in options, but
+    # omits the independent OSTree summary signature setting.
+    while read -r line || [[ $line ]]; do
+        if [[ $line == '['* ]]; then section=$line; continue; fi
+        [[ $section == "[remote \"$remote\"]" ]] || continue
+        case $line in
+            gpg-verify=true) ((commits++)) ;;
+            gpg-verify-summary=true) ((summaries++)) ;;
+            gpg-verify*) return 1 ;;
+        esac
+    done <"$repo/config"
+    (( commits == 1 && summaries == 1 ))
+}
+
+install_flatpak() {
+    local source=$1 fields scope remote id ref branch installed method status=0 info_status=0
+    require_tools flatpak || return 1
+    fields=$(jq -r '[.scope,.remote,.appId] | @tsv' <<<"$source") || fatal 'invalid Flatpak source'
+    IFS=$'\t' read -r scope remote id <<<"$fields"
+    method="flatpak $scope $remote $id"
+    if ! trusted_flatpak_remote "$scope" "$remote"; then
+        printf '%s · blocked · %s · remote unavailable or untrusted\n' "$label" "$method"
+        return 1
+    fi
+    attempting=1
+    printf '  Attempt · %s\n' "$method"
+    ref=$(LC_ALL=C flatpak remote-info "--$scope" --app --show-ref "$remote" "$id" </dev/null) || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    branch=${ref##*/}
+    if (( status )) || [[ $ref != "app/$id/x86_64/$branch" || ! $branch =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]]; then
+        attempting=0
+        printf '%s · blocked · %s · exact app unavailable · %s\n' "$label" "$method" "$observation"
+        return 1
+    fi
+    if ! jq -e '.missing == true' <<<"$evidence" >/dev/null || ! trusted_flatpak_remote "$scope" "$remote"; then
+        attempting=0
+        printf '%s · blocked · %s · installation or remote changed · %s\n' "$label" "$method" "$observation"
+        return 1
+    fi
+    check_catalog
+    (( ! cancelled )) || fatal 'cancelled'
+    flatpak install "--$scope" --app --noninteractive "$remote" "$ref" </dev/null >&2 || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    if (( status == 0 )) && jq -e --argjson source "$source" '.copy.source == $source' <<<"$evidence" >/dev/null &&
+        trusted_flatpak_remote "$scope" "$remote"; then
+        installed=$(flatpak info "--$scope" --show-ref --show-origin "$ref" </dev/null) || info_status=$?
+        (( ! cancelled && info_status < 128 )) || fatal 'cancelled or interrupted'
+        if (( info_status == 0 )) && [[ $installed == "$ref $remote" ]]; then
+            attempting=0
+            printf '%s · installed · %s · %s\n' "$label" "$observation" "$ref"
+            return 0
+        fi
+    fi
+    attempting=0
+    printf '%s · review · %s exited %d · installation could not be verified · %s\n' \
+        "$label" "$method" "$status" "$observation"
+    return 1
+}
+
 apply_app() {
     local methods source type result tried=0
     methods=$(jq -c '.preferred, .fallbacks[]?' <<<"$app") || fatal 'invalid sources'
@@ -415,6 +494,7 @@ apply_app() {
         case $type in
             cargo) install_cargo "$source"; result=$? ;;
             dnf) install_dnf "$source"; result=$? ;;
+            flatpak) install_flatpak "$source"; result=$? ;;
             download) install_download "$source"; result=$? ;;
             *) printf '%s · blocked · %s installation unavailable\n' "$label" "$type"; return 1 ;;
         esac

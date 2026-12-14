@@ -29,10 +29,52 @@ for tool in sudo pkexec dnf dnf5 python3 cargo curl wget sha256sum pipx flock mk
 done
 cat >bin/flatpak <<'SH'
 #!/bin/bash
+set -eu
 echo "$0 $*" >>"$HOME/calls"
+scope=${2#--}
+mode=normal
+if [[ -e $HOME/flatpak-mode ]]; then mode=$(<"$HOME/flatpak-mode"); fi
 case "$*" in
-    'list --app --system --columns=application,origin') printf '%s' "$SYSTEM" ;;
-    'list --app --user --columns=application,origin') printf '%s' "$USER_APPS" ;;
+    'list --app --system --columns=application,origin'|'list --app --user --columns=application,origin')
+        scope=${3#--}
+        initial=${SYSTEM:-}
+        if [[ $scope == user ]]; then initial=${USER_APPS:-}; fi
+        if [[ -n $initial ]]; then printf '%s\n' "$initial"; fi
+        if [[ -f $HOME/$scope.apps ]]; then cat "$HOME/$scope.apps"; fi ;;
+    "remotes --$scope --show-disabled --columns=name,url,options --json")
+        [[ -f $HOME/$scope.remotes ]] || exit 1
+        cat "$HOME/$scope.remotes"
+        if [[ $mode == interrupted ]]; then exit 130; fi
+        if [[ $mode == failed-list ]]; then exit 1; fi ;;
+    "remote-info --$scope --app --show-ref flathub "*)
+        case $mode in
+            absent) exit 1 ;;
+            runtime) echo "runtime/$6/x86_64/stable" ;;
+            lookalike) echo "app/$6.Extra/x86_64/stable" ;;
+            wrong-arch) echo "app/$6/aarch64/stable" ;;
+            ambiguous) printf 'app/%s/x86_64/stable\napp/%s/x86_64/beta\n' "$6" "$6" ;;
+            *)
+                echo "app/$6/x86_64/stable"
+                if [[ $mode == appeared ]]; then printf '%s\tother\n' "$6" >"$HOME/user.apps"; fi
+                if [[ $mode == changed ]]; then echo '[]' >"$HOME/$scope.remotes"; fi ;;
+        esac ;;
+    "install --$scope --app --noninteractive flathub app/"*/x86_64/stable)
+        [[ $# == 6 && ( $scope == user || $scope == system ) ]] || exit 2
+        remote=$5
+        id=${6#app/}
+        case $mode in
+            cancel) exit 130 ;;
+            failed) exit 1 ;;
+            empty) exit 0 ;;
+            other) remote=other ;;
+            wrong-scope) scope=user ;;
+            changed-after) echo '[]' >"$HOME/$scope.remotes" ;;
+        esac
+        printf '%s\t%s\n' "${id%%/*}" "$remote" >>"$HOME/$scope.apps"
+        if [[ $mode == partial ]]; then exit 1; fi ;;
+    "info --$scope --show-ref --show-origin app/"*)
+        if [[ $mode == different-ref ]]; then echo "${5%/*}/beta flathub"
+        else echo "$5 flathub"; fi ;;
     *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
 esac
 SH
@@ -349,6 +391,7 @@ SYSTEM=$'org.demo.Test\tflathub'
 apply_selection() {
     local root="$work/home/cargo root"
     env -i CARGO_INSTALL_ROOT="$root" PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+        FLATPAK_SYSTEM_DIR="$work/system" FLATPAK_USER_DIR="$work/user" \
         bash -c 'echo $$ >"home/pid"; exec bash project/scripts/app-installer.sh --apply "$@"' bash "$@"
 }
 
@@ -1158,4 +1201,87 @@ apply_check 0 '' --defaults
 [[ $(grep -E '^(cargo|fetch|commit)' home/calls) == $'cargo first\nfetch latest\nfetch asset\ncommit Example' ]] &&
     grep -q 'installed.*Example.*@commandline.*different-source' out || fail 'approved local RPM fallback'
 no_stage
+
+# Each installation owns its own remote settings and Flatpak inventory.
+reset_flatpaks() {
+    local scope
+    echo normal >home/flatpak-mode
+    for scope in system user; do
+        mkdir -p "$scope/repo"
+        printf '[remote "flathub"]\nurl=https://dl.flathub.org/repo/\ngpg-verify=true\ngpg-verify-summary=true\n' >"$scope/repo/config"
+        echo fixture >"$scope/repo/flathub.trustedkeys.gpg"
+        echo '[{"name":"flathub","url":"https://dl.flathub.org/repo/","options":""}]' >"home/$scope.remotes"
+        : >"home/$scope.apps"
+    done
+}
+reset_flatpaks
+reset_rpms
+jq '.apps |= map(select(.id | IN("foliate","joplin")))' full.json >"$catalog"
+apply_check 0 '' --defaults
+flatpak_system="$work/bin/flatpak install --system --app --noninteractive flathub"
+[[ $(grep 'flatpak install' home/calls) == "$flatpak_system app/com.github.johnfactotum.Foliate/x86_64/stable"$'\n'"$flatpak_system app/net.cozic.joplin_desktop/x86_64/stable" ]] &&
+    [[ $(grep -c 'installed · found system flathub' out) == 2 ]] || fail 'system Flatpak identities'
+apply_check 0 '' --defaults
+! grep -Eq 'flatpak (remotes|remote-info|install)|^resolve' home/calls || fail 'Flatpak rerun'
+reset_flatpaks
+printf 'foliate\tfoliate-1-2.x86_64\njoplin\tjoplin-1-2.x86_64\n' >rpms
+apply_check 0 '' --defaults
+[[ $(grep -c 'skip.*different-source' out) == 2 ]] &&
+    ! grep -Eq 'flatpak (remotes|remote-info|install)|^resolve' home/calls || fail 'alternative RPMs'
+reset_rpms
+cp bin/forbidden data/bin/appimages/joplin.appimage
+USER_APPS=$'com.github.johnfactotum.Foliate\tother'
+apply_check 0 '' --defaults
+grep -q 'skip.*user other.*Foliate' out && grep -q 'skip.*joplin.appimage' out &&
+    ! grep -Eq 'flatpak (remotes|remote-info|install)|^resolve' home/calls || fail 'user copy or AppImage'
+USER_APPS=''
+mv data/bin/appimages/joplin.appimage saved-joplin
+
+# The catalog supplies both scope and ID. Never take trust from the other scope.
+jq '.apps |= map(select(.id!="local")) | .apps[1].preferred.remote="flathub"
+    | .apps[0].fallbacks=[{"type":"cargo","package":"first"}]' small.json >"$catalog"
+echo '[]' >home/system.remotes
+apply_check 0 '["krokiet"]'
+[[ $(grep 'flatpak install' home/calls) == "$work/bin/flatpak install --user --app --noninteractive flathub app/org.demo.Example/x86_64/stable" ]] &&
+    grep -q 'installed.*user flathub org.demo.Example' out || fail 'user Flatpak'
+apply_check 1 '["demo"]'
+! grep -Eq 'flatpak (remote-info|install)|^cargo' home/calls || fail 'borrowed user remote'
+for mode in disabled unsigned endpoint unknown duplicate failed-list invalid commit summary keyring; do
+    reset_flatpaks
+    echo "$mode" >home/flatpak-mode
+    case $mode in
+        disabled) sed -i 's/"options":""/"options":"disabled"/' home/system.remotes ;;
+        unsigned) sed -i 's/"options":""/"options":"no-gpg-verify"/' home/system.remotes ;;
+        endpoint) sed -i 's/dl.flathub.org/other.invalid/' home/system.remotes ;;
+        unknown) sed -i 's/"flathub"/"unrelated"/' home/system.remotes ;;
+        duplicate) jq '.+.' home/system.remotes >updated; mv updated home/system.remotes ;;
+        invalid) echo 'bad' >home/system.remotes ;;
+        commit) sed -i 's/gpg-verify=true/gpg-verify=false/' system/repo/config ;;
+        summary) sed -i 's/gpg-verify-summary=true/gpg-verify-summary=false/' system/repo/config ;;
+        keyring) : >system/repo/flathub.trustedkeys.gpg ;;
+    esac
+    apply_check 1 '["demo"]'
+    grep -q 'blocked.*remote' out && ! grep -Eq 'flatpak (remote-info|install)|^cargo' home/calls ||
+        fail "untrusted Flatpak remote: $mode"
+done
+for mode in absent runtime lookalike wrong-arch ambiguous appeared changed; do
+    reset_flatpaks
+    echo "$mode" >home/flatpak-mode
+    apply_check 1 '["demo"]'
+    [[ $(grep -c 'flatpak remote-info' home/calls) == 1 ]] &&
+        ! grep -Eq 'flatpak install|^cargo' home/calls || fail "Flatpak proposal: $mode"
+done
+for mode in failed empty other wrong-scope different-ref partial changed-after; do
+    reset_flatpaks
+    echo "$mode" >home/flatpak-mode
+    apply_check 1 '["demo"]'
+    [[ $(grep -c 'flatpak install' home/calls) == 1 ]] && ! grep -q '^cargo' home/calls &&
+        grep -q 'Renamed .*review' out || fail "Flatpak verification: $mode"
+done
+for mode in cancel interrupted; do
+    reset_flatpaks
+    echo "$mode" >home/flatpak-mode
+    apply_check 2 '["demo","krokiet"]'
+    grep -q 'Second .*unprocessed' out && ! grep -q '^cargo' home/calls || fail "Flatpak cancellation: $mode"
+done
 echo 'Installer checks passed'
