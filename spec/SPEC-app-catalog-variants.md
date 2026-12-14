@@ -4,7 +4,7 @@ Proposed change to [`app-catalog` V1](SPEC-app-catalog.md) for the [audit](SPEC-
 
 ## Objective
 
-Choose each app once. Allow more than one approved installation method while preventing a second installation. Replace the old Czkawka GTK selection with Krokiet. Install only Fedora's latest OpenJDK and its required dependencies when the JDK is selected.
+Choose each app once. Allow more than one approved installation method while preventing a second installation. Replace the old Czkawka GTK selection with Krokiet. Include the matching JMOD archives with Fedora's latest OpenJDK.
 
 ## Current behavior
 
@@ -55,21 +55,21 @@ Add one opt-in developer tool, `jdk-latest`. Keep GraalVM and JDK 11 as separate
 ```json
 {
   "id": "jdk-latest",
-  "name": "Latest Fedora OpenJDK",
+  "name": "Latest Fedora OpenJDK with JMODs",
   "default": false,
-  "preferred": { "type": "dnf", "package": "java-latest-openjdk-devel", "repo": "fedora" },
+  "preferred": { "type": "dnf", "package": "java-latest-openjdk-jmods", "repo": "fedora" },
   "alternatives": []
 }
 ```
 
-Use the newest available build of Fedora's rolling `java-latest-openjdk-devel` package. It supplies `javac` and requires the matching runtime. Request only this package and let DNF resolve required dependencies. Restrict the entire transaction to the official `fedora` and `updates` repositories with package signature checks enabled. Do not mix it with a transaction that enables other repositories.
+Require both `java-latest-openjdk-devel` and `java-latest-openjdk-jmods` in one selection. On Fedora 45, the JMOD package requires the exact matching development package, which supplies `javac` and requires the matching runtime. Using `java-latest-openjdk-jmods` as the single DNF target brings in all three. Verify the matching packages after installation.
 
-The future installer should use the following DNF 5 command when a selected JDK is confirmed missing.
+Use the newest available build. Restrict the entire transaction to the official `fedora` and `updates` repositories with package signature checks enabled. When the selected target is missing, the future installer uses the same command for a fresh installation or to add JMODs to a matching Fedora JDK.
 
 ```bash
 sudo dnf5 --refresh --best --repo=fedora,updates --setopt=install_weak_deps=False \
     '--setopt=*.skip_if_unavailable=False' '--setopt=*.pkg_gpgcheck=True' \
-    install java-latest-openjdk-devel
+    install java-latest-openjdk-jmods
 ```
 
 Stop and report any failure. Never fall back to an older JDK, a third-party repository, SDKMAN, a standalone RPM or a download. The [legacy Java helper](../scripts/appsSetup.sh#L46) explicitly requests the runtime and `jmods` with unrestricted repositories. Exclude that path from the new workflow. Leave existing JDKs and Java alternatives untouched.
@@ -80,7 +80,7 @@ Stop and report any failure. Never fall back to an older JDK, a third-party repo
 2. The offline catalog checks cover valid ordered fallbacks, malformed sources, duplicate targets and attempts to turn detection-only entries into installable apps. Records without `fallbacks` retain their existing behavior.
 3. The [audit handoff](SPEC-app-audit.md#one-installation-per-app) applies to every variant. The future installer skips existing copies, stops at the first success and advances only after a confirmed clean failure. A legacy Czkawka installation requires migration review.
 4. After both changes, the inventory has **69 apps** with **29 defaults** (15 DNF, 12 system Flathub, 2 Cargo), **27 opt-ins** and **13 detection-only** entries. Only `jdk-latest` is installable among the JDKs.
-5. Reject a different JDK package, source or nonempty fallback list. Verify that a newer third-party package cannot win and a dependency available only outside Fedora makes the transaction fail without retrying elsewhere.
+5. Test a fresh install, a matching Fedora development package missing only JMODs and a complete installation. Expect one transaction for each of the first two cases and none for the last. Require matching JMODs, development tools and runtime. Reject any other source or nonempty fallback list. Verify that a newer third-party package cannot win and a dependency available only outside Fedora makes the transaction fail without retrying elsewhere.
 
 ## Boundaries
 

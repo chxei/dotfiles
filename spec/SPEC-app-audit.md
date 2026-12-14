@@ -71,7 +71,9 @@ The future installer consumes a fresh report by canonical ID. Deduplicate select
 
 For example, if Cargo installs Krokiet successfully, never fetch the binary. If Cargo fails cleanly and a fresh audit confirms absence, the pinned binary may be tried once. A rerun that finds either copy makes zero attempts.
 
-**[Fedora OpenJDK](SPEC-app-catalog-variants.md#fedora-openjdk-only) has no fallback.** Only `java-latest-openjdk-devel` from `fedora` or `updates` matches the `jdk-latest` preference. A different origin for that RPM is `other` and an unknown origin is `unverified`. Both block automatic installation. A runtime alone, `jmods`, GraalVM or JDK 11 cannot establish that the Fedora development package is present. The audit checks the installed package and its recorded origin offline. DNF resolves the newest available build at installation time.
+**[Fedora OpenJDK with JMODs](SPEC-app-catalog-variants.md#fedora-openjdk-only) has no fallback.** Report one `jdk-latest` row. Check `java-latest-openjdk-jmods`, `java-latest-openjdk-devel` and the matching `java-latest-openjdk` runtime as components of one installation. Check their installed versions and origins offline. Only `fedora` and `updates` qualify. A different origin is `other` and an unknown origin is `unverified`. Both block automatic installation.
+
+When the Fedora tools and runtime are present but JMODs are absent, report the target as `missing` and name the missing JMOD package. The installer can add it to the matching JDK. If JMODs are present with missing or mismatched dependencies, report `found` with `broken` and stop for review. GraalVM and JDK 11 remain separate detection-only entries.
 
 ## Evidence rules
 
@@ -127,7 +129,7 @@ bash tests/app-audit.sh
 4. **Identity.** A Krokiet binary alone satisfies the former Czkawka selection. Test Cargo alone, legacy GTK alone, both frontends, neither and an inaccessible data drive. Expect one row in each case. Test `qalculate`, `ShellCheck`, Cargo's `bottom`, scoped npm names, normalized pipx names and exact Go paths. A packaged alternative cannot make a detection-only app installable.
 5. **Failures.** Simulate Poetry and tidal-dl launchers with missing Python interpreters, a dangling symlink, an inaccessible directory, a failed manager and an unmounted drive. Verify the distinction between broken, missing and unknown, including the two Joplin cases above. Exercise all four download formats without fetching anything.
 6. **Repeatability and safety.** Compare terminal and JSON results and all three exit codes. Run twice from different working directories with a temporary home, controlled tool paths and no network. Fail on unexpected writes, app launches or installer calls. Verify unchanged catalog, checkout and fixture contents.
-7. **JDK.** Test the development package from each official repository, an unrelated vendor and an unknown origin. A machine with only the runtime, GraalVM and JDK 11 reports `jdk-latest` missing after a successful RPM check. The two local JDKs remain detection-only.
+7. **JDK.** Test a matching Fedora JDK with JMODs as one complete installation. Cover missing JMODs, mismatched builds, missing development tools, both official repositories, a third-party origin and an unknown origin. A runtime alone, GraalVM or JDK 11 cannot satisfy `jdk-latest`.
 
 ## Boundaries
 
