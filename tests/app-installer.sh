@@ -325,7 +325,8 @@ preview 0 '' --defaults
 SYSTEM=$'org.demo.Test\tflathub'
 
 apply_selection() {
-    env -i PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
+    local root="$work/home/cargo root"
+    env -i CARGO_INSTALL_ROOT="$root" PATH="$work/bin" HOME="$work/home" SYSTEM="$SYSTEM" USER_APPS="$USER_APPS" \
         bash -c 'echo $$ >"home/pid"; exec bash project/scripts/app-installer.sh --apply "$@"' bash "$@"
 }
 
@@ -385,4 +386,67 @@ wait "$first_run" || fail 'first run failed'
 exec 7>&-
 echo normal >mode
 apply_check 0 '' --defaults
-echo 'Installer selection and locking checks passed'
+
+# Only the fake Cargo command can write under this private installation root.
+mv bin/cargo disabled-cargo
+cat >bin/cargo <<'SH'
+#!/bin/bash
+set -eu
+root="$HOME/cargo root"
+if [[ $# != 6 || $1 != install || $2 != --locked || $3 != --root || $4 != "$root" ||
+      $5 != --message-format=json ]]; then
+    echo "$*" >>"$HOME/unsafe"
+    exit 2
+fi
+crate=$6
+echo "cargo $crate" >>"$HOME/calls"
+case $crate in
+    bottom) bin=btm ;;
+    krokiet) bin=krokiet ;;
+    *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
+esac
+mode=$(<"$HOME/cargo-mode")
+if [[ -e $root/bin/$bin || -L $root/bin/$bin ]]; then
+    echo 'binary already exists' >&2
+    exit 101
+fi
+if [[ $mode == empty ]]; then exit 0; fi
+jq --arg crate "$crate" --arg bin "$bin" \
+    '.installs["\($crate) 1.0.0 (registry+https://github.com/rust-lang/crates.io-index)"] = {bins:[$bin]}' \
+    "$root/.crates2.json" >"$HOME/new-records"
+cat "$HOME/new-records" >"$root/.crates2.json"
+if [[ $mode != broken ]]; then
+    cp "$HOME/../bin/forbidden" "$root/bin/$bin"
+fi
+echo '{"reason":"build-finished","success":true}'
+SH
+chmod +x bin/cargo
+ln -s "$(command -v cp)" bin/cp
+root="$work/home/cargo root"
+mkdir -p "$root/bin"
+echo '{"installs":{}}' >"$root/.crates2.json"
+echo success >home/cargo-mode
+jq '.apps |= map(select(.id=="bottom" or .id=="krokiet" or .id=="anydesk"))' full.json >"$catalog"
+mv data/bin/linux_krokiet_x86_64 dangling
+SYSTEM=''
+apply_check 1 '["anydesk","bottom","czkawka","krokiet"]'
+grep -Eq '^AnyDesk .*blocked' out && grep -Eq '^Bottom .*installed.*cargo bottom.*bin/btm' out &&
+    grep -Eq '^Krokiet .*installed.*cargo krokiet' out || fail 'Cargo identities'
+[[ $(grep -E '^(audit|cargo )' home/calls) == $'audit\naudit\ncargo bottom\naudit\naudit\ncargo krokiet\naudit' ]] ||
+    fail 'fresh audit before and after each Cargo attempt'
+apply_check 0 '["bottom","krokiet"]'
+[[ $(grep -c ' · skip · ' out) == 2 ]] && ! grep -q '^cargo ' home/calls || fail 'Cargo rerun'
+mv "$root/bin/btm" "$root/bin/other"
+echo '{"installs":{}}' >"$root/.crates2.json"
+for mode in empty broken; do
+    echo "$mode" >home/cargo-mode
+    apply_check 1 '["bottom"]'
+    grep -Eq '^Bottom .*review' out || fail 'command success without verification'
+done
+grep -q 'missing executable' out || fail 'missing recorded executable'
+echo '{"installs":{}}' >"$root/.crates2.json"
+echo unrelated >"$root/bin/btm"
+apply_check 1 '["bottom"]'
+[[ $(<"$root/bin/btm") == unrelated && $(grep -c '^audit' home/calls) == 2 ]] ||
+    fail 'unrelated executable collision'
+echo 'Cargo verification checks passed'

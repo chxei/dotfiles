@@ -3,9 +3,13 @@ set -uo pipefail
 
 labels=()
 next=0
+attempting=0
 fatal() {
     trap '' INT TERM HUP
     printf 'app-installer: %s\n' "$*" >&2
+    if (( attempting )); then
+        printf '%s · review · interrupted during %s\n' "${labels[next++]}" "$method"
+    fi
     while (( next < ${#labels[@]} )); do
         printf '%s · unprocessed\n' "${labels[next++]}"
     done
@@ -88,15 +92,50 @@ check_app() {
     observation=$(jq -r '.text, (.gaps[]? | "  " + .)' <<<"$evidence") || fatal 'invalid evidence'
 }
 
+verify_cargo() {
+    # The audit checks the recorded executables. Also tie that evidence to
+    # the exact attempted crate and root, including crates with renamed bins.
+    jq -e --argjson source "$1" --arg prefix "$2/bin/" '
+        .copy.source == $source and any(.copy.paths[]; startswith($prefix))
+    ' <<<"$evidence" >/dev/null
+}
+
 apply_app() {
+    local source method package root status=0
     check_app
-    if jq -e '.missing' <<<"$evidence" >/dev/null; then
-        method=$(jq -r '.preferred.type' <<<"$app") || fatal 'invalid source'
+    if ! jq -e '.missing' <<<"$evidence" >/dev/null; then
+        if jq -e '.found' <<<"$evidence" >/dev/null; then
+            observation="skip · $observation"
+        fi
+        printf '%s · %s\n' "$label" "$observation"
+        jq -e '.review | not' <<<"$evidence" >/dev/null
+        return
+    fi
+    source=$(jq -c '.preferred' <<<"$app") || fatal 'invalid source'
+    method=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
+    if [[ $method != cargo ]] || ! command -v cargo >/dev/null; then
         printf '%s · blocked · %s installation unavailable\n' "$label" "$method"
         return 1
     fi
-    printf '%s · %s\n' "$label" "$observation"
-    jq -e '.review | not' <<<"$evidence" >/dev/null
+    package=$(jq -r '.package' <<<"$source") || fatal 'invalid package'
+    root=${CARGO_INSTALL_ROOT:-${CARGO_HOME:-$HOME/.cargo}}
+    if [[ $root != /* || -L $root/bin || -L $root/.crates2.json || -L $root/.crates.toml ]]; then
+        printf '%s · blocked · unsafe Cargo root\n' "$label"
+        return 1
+    fi
+    check_catalog
+    method="cargo $package"
+    printf '  Attempt · %s --locked\n' "$method"
+    attempting=1
+    cargo install --locked --root "$root" --message-format=json "$package" </dev/null >/dev/null || status=$?
+    check_app
+    attempting=0
+    if (( status == 0 )) && verify_cargo "$source" "$root"; then
+        printf '%s · installed · %s\n' "$label" "$observation"
+        return 0
+    fi
+    printf '%s · review · %s exited %d · %s\n' "$label" "$method" "$status" "$observation"
+    return 1
 }
 
 app_lines=$(jq -c '.[]' <<<"$selected") || fatal 'cannot read selection'

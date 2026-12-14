@@ -45,9 +45,11 @@ The offline suites and syntax checks passed. Two apply processes competed for th
 
 **Dependencies** — 3. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
 
-- [ ] For an eligible Cargo source, run `cargo install --locked` once for the exact crate in the audited user root. Protect existing executables. Record the method and outcome and re-audit even after a failure.
-- [ ] Require one new healthy copy with matching Cargo metadata and executables. End the sequence on success even when evidence is missing. Keep every unexplained failure under review.
-- [ ] **Verify** `bottom` providing `btm`, an unrelated launcher, a missing executable, and Krokiet success followed by a second run. Expect one install, no GitHub calls and no GTK or RPM alternative.
+- [x] For an eligible Cargo source, run `cargo install --locked` once for the exact crate in the audited user root. Protect existing executables. Record the method and outcome and re-audit even after a failure.
+- [x] Require one new healthy copy with matching Cargo metadata and executables. End the sequence on success even when evidence is missing. Keep every unexplained failure under review.
+- [x] **Verify** `bottom` providing `btm`, an unrelated launcher, a missing executable, and Krokiet success followed by a second run. Expect one install, no GitHub calls and no GTK or RPM alternative.
+
+All offline checks passed with a simulated Cargo manager in a private root containing a space. The audit confirmed the recorded `btm` and Krokiet binaries. A second run issued zero transactions. A missing record or missing executable after a successful command required review. The simulated launcher collision left the existing file unchanged.
 
 ## Task 5. Prove when a fallback is allowed
 

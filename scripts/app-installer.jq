@@ -71,7 +71,8 @@ def decision($app):
       (.status != "found" or (.copies | length) != 1 or .unchecked != [] or
        .findings - ["different-source"] != [] or
        any(.copies[]; .match == "unverified" or .problems != [])) as $review
-      | {review:$review, text:(["skip", (if $review then "review" else empty end),
+      | {found:true, review:$review, copy:(if $review then null else .copies[0] end),
+         text:([(if $apply then empty else "skip" end), (if $review then "review" else empty end),
           "found \([.copies[] | copy_label] | join(", "))",
           (.findings[] | if . == "legacy" then "legacy (migration review)" else . end)]
           | join(" · "))}
