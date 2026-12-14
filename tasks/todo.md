@@ -1,6 +1,6 @@
 # Fedora application audit checklist
 
-All source checks implemented · Full inventory verification next · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
+Audit implemented and verified · Ready for final review · [Plan](plan.md) · [Catalog changes](../spec/SPEC-app-catalog-variants.md) · [Audit contract](../spec/SPEC-app-audit.md)
 
 Run the [standard checks](plan.md#verification) after every task. Use the catalog suite for Tasks 1–3 and both suites from Task 4. Each verification below adds a specific check to those commands.
 
@@ -111,11 +111,23 @@ Both suites and Bash syntax checks passed on 14 December 2026. The live audit fo
 
 **Dependencies** — 1–9. **Scope** — S. **Files** — `tests/app-audit.sh`, `spec/SPEC-app-audit.md`.
 
-- [ ] Exercise the full revised inventory, a reordered copy and a small catalog in isolation. Confirm one row per ID, deterministic findings, separate absence totals and consistent text and JSON results.
-- [ ] Repeat with an empty home, a restricted command path and failing probes. Trap unexpected writes, network requests, installer calls, app launches and privilege escalation.
-- [ ] **Verify** both suites twice from clean fixtures. Compare input contents and `git status --short --untracked-files=all` before and after each run. Record the coverage and any remaining limitations.
+- [x] Exercise the full revised inventory, a reordered copy and a small catalog in isolation. Confirm one row per ID, deterministic findings, separate absence totals and consistent text and JSON results.
+- [x] Repeat with an empty home, a restricted command path and failing probes. Trap unexpected writes, network requests, installer calls, app launches and privilege escalation.
+- [x] **Verify** both suites twice from clean fixtures. Compare input contents and `git status --short --untracked-files=all` before and after each run. Record the coverage and any remaining limitations.
+
+On 14 December 2026 both suites passed twice from outside the checkout with fresh temporary homes. Input hashes and Git status were identical before and after each run. The restricted audit fixtures covered exits 0, 1 and 2. No command traps fired. An additional check with the real npm command and a temporary empty prefix left its home and project trees unchanged.
+
+The live terminal and JSON reports both exited 0 and agreed on all 66 rows. They found 58 apps with no unchecked, duplicate, broken or legacy findings. All eight absences were defaults. Local presence cannot confirm runtime health. See the [verification scope](../spec/SPEC-app-audit.md#verification-scope).
+
+| Finding | Catalog IDs |
+|---|---|
+| Missing defaults | `anydesk`, `bottom`, `goverlay`, `metadata-cleaner`, `micro`, `qalc`, `shellcheck`, `zpaq` |
+| Existing standalone binaries | `krokiet`, `7zz`, `zoxide` |
+| Existing AppImages | `beekeeper-studio`, `cpu-x`, `hardware-probe`, `protonup-qt` |
 
 ### Final review
 
-- [ ] Check the [seven audit criteria](../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
+- [x] Check the [seven audit criteria](../spec/SPEC-app-audit.md#testing-strategy-and-success-criteria) against observed results. Confirm the audit never writes selections or executes a variant.
 - [ ] Review the report with the user. Carry the [single-installation rules](../spec/SPEC-app-audit.md#one-installation-per-app) and catalog source restrictions into the future installer specification. Stop before implementation of that module.
+
+For the installer review, the seven source differences above all count as existing installs. Skip them. Only a selected, installable ID with a fresh, fully checked `missing` result is eligible. Respect each source's repository restrictions. Retry only an approved fallback after a failed attempt and freshly confirmed absence. Stop on success, residue or uncertainty. Never execute detection alternatives.

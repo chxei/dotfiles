@@ -79,7 +79,9 @@ Inspect the preferred source, every approved fallback and every detection altern
 |---|---|
 | DNF | Match the exact installed RPM name, preserving case. Compare a required `repo` against the recorded origin of the installed build only. Accept `updates` for `fedora` and the corresponding RPM Fusion updates channel for the same free or nonfree family. With no required repo, match by package and display any known origin. An unknown required origin leaves the package found with an unverified match. Ignore old transaction records. |
 | Flatpak | Look up each exact app ID in both system and user installations. Exclude runtimes. Compare scope and origin with the catalog. A user copy of a system preference or a different remote is another source. System and user copies count separately. |
-| npm, pipx, Cargo, Go | Check global npm packages, the user's pipx environments, Cargo installation records and Go executable build metadata respectively. Match the exact manager and package, using the validator's pipx name normalization. Recognize the `bottom` crate even though its command is `btm`. Keep the full Go package path. |
+| npm | Resolve the configured global package directory with offline `npm root --global`, with logging, caching, scripts and update checks disabled. Read only the catalog packages' `package.json` files. Require the full name including scope and inspect the declared `bin` targets. An unavailable root or invalid manifest leaves the check unresolved. |
+| pipx | Read `venvs/*/pipx_metadata.json` under `PIPX_HOME`, the legacy `~/.local/pipx` if present, or the user's XDG data directory under `pipx`. Do not invoke pipx, which can create logs. Match the main distribution case-insensitively with runs of hyphens, periods and underscores treated as one hyphen. Inspect the environment's declared commands and count separate environments separately. |
+| Cargo, Go | Check Cargo installation records and Go executable build metadata respectively. Match the exact manager and package. Recognize the `bottom` crate even though its command is `btm`. Keep the full Go package path. |
 | File | Check only the recorded path under `home` (`$HOME`), `opt` (`/opt`) or `data-bin` (`/run/media/chxei/data/bin`). Verify the [data mount](../scripts/fstab-add-data-mountpoint) is available before judging paths under it. A leftover directory alone proves nothing. |
 | Download | Look for the recorded RPM or executable target. Show the observed package or path. A standalone Krokiet binary distinct from a Cargo installation matches `other`. Presence alone cannot verify the release or how it arrived. Keep attribution unverified when the source cannot be distinguished from the preferred method. Release lookup, download and integrity verification belong to the installer. |
 
@@ -97,6 +99,7 @@ Target Fedora 45 KDE on x86-64 with Bash 5, jq 1.8 and local read-only inventory
 |---|---|
 | [`apps.json`](../apps.json), [`scripts/validate-apps.jq`](../scripts/validate-apps.jq) | Existing catalog and validation contract. |
 | `scripts/app-audit.sh` | Command for both report formats, using one set of observations. |
+| `scripts/app-audit.jq` | Match observations, merge copies and render the terminal and JSON reports. |
 | `tests/app-audit.sh` | Offline Bash tests with temporary inventories and file trees. |
 
 Follow [the catalog tests](../tests/app-catalog.sh). Use four-space Bash indentation, descriptive lower-case function names, quoted paths and jq for JSON. Keep validation output out of the report.
@@ -126,6 +129,12 @@ bash tests/app-audit.sh
 5. **Failures.** Simulate pipx launchers with missing Python interpreters, a dangling symlink, an inaccessible directory, a failed manager and an unmounted drive. Verify the distinction between broken, missing and unknown, including the two Joplin cases above. Exercise all four download formats without fetching anything.
 6. **Repeatability and safety.** Compare terminal and JSON results and all three exit codes. Run twice from different working directories with a temporary home, controlled tool paths and no network. Fail on unexpected writes, app launches or installer calls. Verify unchanged catalog, checkout and fixture contents.
 7. **Fedora packages.** Verify that two unrelated packages from `updates` satisfy a `fedora` source. Check only the requested RPM. An installed dependency alone cannot satisfy the selection.
+
+### Verification scope
+
+The offline suite exercises the full catalog with empty and mixed inventories, reversed row order, missing commands and failed probes. It compares terminal rows with JSON, checks group totals and compares repeat runs byte for byte. It also checks fixture metadata and file hashes and traps unexpected network, installer, privilege and application commands on a restricted path.
+
+The live catalog uses npm for Angular CLI and Codex CLI. It lists pipx itself as a Fedora package. The pipx application tests use synthetic environments, so no live Python tool needs to be installed. The audit inspects executable paths and absolute interpreter paths. It cannot determine whether imports resolve or a program runs successfully.
 
 ## Boundaries
 

@@ -11,6 +11,7 @@ work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/project/scripts" "$work/bin" "$work/home"
 cp scripts/validate-apps.jq scripts/app-audit.{sh,jq} "$work/project/scripts/"
+cp apps.json "$work/full.json"
 jq 'INDEX(.apps[]; .id) as $apps | {apps: [$apps.cod, $apps.krokiet]}' apps.json >"$work/local.json"
 for tool in bash jq dirname; do
     ln -s "$(command -v "$tool")" "$work/bin/$tool"
@@ -19,6 +20,15 @@ cd "$work"
 export HOME="$work/home"
 export PROBE_LOG="$work/calls"
 catalog=project/apps.json
+cat >bin/forbidden <<'SH'
+#!/bin/bash
+echo "$0 $*" >>"$PROBE_LOG.unsafe"
+exit 2
+SH
+chmod +x bin/forbidden
+for tool in sudo pkexec pkcon dnf curl wget git ssh mount pip pipx cargo npx dialog; do
+    ln -s forbidden "bin/$tool"
+done
 cat >bin/flatpak <<'SH'
 #!/bin/bash
 echo "$*" >>"$PROBE_LOG"
@@ -36,7 +46,12 @@ audit() {
     local expected=$1 actual=0
     shift
     : >calls
-    PATH="$work/bin" bash project/scripts/app-audit.sh "$@" >out 2>err || actual=$?
+    (cd "${audit_from:-$work}" && PATH="$work/bin" bash "$work/project/scripts/app-audit.sh" "$@") \
+        >out 2>err || actual=$?
+    [[ ! -e calls.unsafe && ! -e "$HOME/launched" ]] || fail 'unsafe command or app launch'
+    if grep -Eq '(^| )(install|remove|upgrade|update|run|exec)( |$)' calls; then
+        fail 'unexpected package manager action'
+    fi
     if (( actual != expected )); then
         cat out err >&2
         fail "expected exit $expected, got $actual"
@@ -54,6 +69,7 @@ expect() {
 
 echo '{"apps":[{}]}' >"$catalog"
 audit 2 --json
+audit 2
 cat >"$catalog" <<'JSON'
 {"apps":[
   {"id":"demo","name":"Demo","default":true,"alternatives":[],
@@ -454,8 +470,8 @@ expect '.apps[0] | (.copies|length)==1 and (.copies[0].paths|length)==1'
 
 # Inspect all local source types together and check for changes to the inputs.
 fixture_state() {
-    find project home opt data -printf '%p %m %y %T@ %s %l\n' | sort
-    find project home opt data -type f -exec sha256sum {} + | sort
+    find project home opt data bin -printf '%p %m %y %T@ %s %l\n' | sort
+    find project home opt data bin -type f -exec sha256sum {} + | sort
 }
 jq -s '{apps: map(.apps) | add}' local.json viewer.json >"$catalog"
 SYSTEM=''
@@ -543,7 +559,9 @@ printf '#!%s/bin/python\n' "$env_dir" >"$env_dir/bin/demo"
 chmod +x "$env_dir/bin/demo"
 cp data/bin/mornye "$env_dir/bin/helper"
 ln -s "$env_dir/bin/demo" "$HOME/.local/bin/demo"
+before=$(fixture_state)
 audit 0 --json
+[[ $(fixture_state) == "$before" ]] || fail 'changed the broken pipx environment'
 expect '.apps[0] | .status=="found" and .findings==["broken"] and (.copies|length)==1
     and .copies[0].source==.preferred and .copies[0].match=="preferred"
     and (.copies[0].paths|length)==3 and (.copies[0].problems[0]|startswith("missing interpreter "))'
@@ -573,5 +591,81 @@ audit 1 --json
 chmod 700 "$PIPX_HOME/venvs"
 expect '.apps[0].status=="unknown"'
 [[ ! -e "$HOME/launched" ]] || fail 'executed a managed tool'
+
+# Check both renderings against the same observations, including the order of
+# every ID and finding. Keep unchecked apps out of the three absence counts.
+check_reports() {
+    local before
+    before=$(fixture_state)
+    audit "$1" --json
+    cp out report.json
+    audit_from=$work/project audit "$1"
+    jq -r '.apps[] | ["\(.name) (\(.id))",
+        (if .default then "default" elif .preferred.type=="file" then "detection-only" else "opt-in" end),
+        .status, .findings[]] | join(" · ")' report.json >headers
+    diff -u headers <(grep '^[^ ].* · ' out) || fail 'terminal rows differ from JSON'
+    grep -Fxq "Missing defaults: $2" out && grep -Fxq "Absent opt-ins: $3" out &&
+        grep -Fxq "Absent detection-only: $4" out || fail 'wrong absence totals'
+    grep -Fxq "Apps with unchecked sources: $(jq '[.apps[] | select(.unchecked!=[])] | length' report.json)" out ||
+        fail 'wrong count of unchecked apps'
+    [[ $(fixture_state) == "$before" ]] || fail 'audit modified its inputs'
+}
+
+# Start with an empty home and empty inventories, even on a populated host.
+unset PIPX_HOME GOBIN GOPATH
+mv home previous-home
+mv data previous-data
+mv opt previous-opt
+mkdir -p home data/bin opt/node_modules
+NPM_ROOT=$work/opt/node_modules
+RPMS='' ORIGINS='' SYSTEM='' USER_APPS=''
+cp full.json "$catalog"
+check_reports 0 29 25 12
+jq -e --slurpfile catalog full.json '
+    [.apps[].id]==[$catalog[0].apps[].id] and ([.apps[].id]|unique|length)==66
+    and all(.apps[]; .status=="missing" and .findings==[] and .copies==[] and .unchecked==[])
+' report.json >/dev/null || fail 'empty inventory coverage'
+
+SYSTEM=$'net.cozic.joplin_desktop\tflathub\norg.freefilesync.FreeFileSync\tflathub\n'"$legacy"
+USER_APPS=$'net.cozic.joplin_desktop\tflathub'
+RPMS=$'foliate\tfoliate-1-1.x86_64'
+mkdir -p data/bin/appimages "$NPM_ROOT/@angular/cli"
+echo '{"name":"@angular/cli","version":"1","bin":{"ng":"ng.js"}}' >"$NPM_ROOT/@angular/cli/package.json"
+cp previous-data/bin/mornye "$NPM_ROOT/@angular/cli/ng.js"
+for name in joplin.appimage mornye.appimage Mornye-v5.5.1-linux-x86_64.appimage; do
+    cp previous-data/bin/mornye "data/bin/appimages/$name"
+done
+chmod -x data/bin/appimages/Mornye-*
+check_reports 0 26 24 10
+for summary in 'duplicate: 2' 'different-source: 3' 'broken: 1' 'legacy: 1'; do
+    grep -Fxq "$summary" out || fail "$summary"
+done
+cp out report.txt
+audit 0
+cmp report.txt out
+audit_from=$work/project audit 0 --json
+cmp report.json out
+expect 'INDEX(.apps[]; .id) | .freefilesync.copies[0].match=="detection-only"
+    and .freefilesync.findings==[] and (.joplin.copies|length)==3
+    and .mornye.findings==["duplicate","broken"] and .foliate.findings==["different-source"]'
+jq '.apps |= reverse' full.json >"$catalog"
+audit 0 --json
+jq -es '.[0] == (.[1] | .apps |= reverse)' report.json out >/dev/null || fail 'reordered catalog'
+
+# A failed npm probe and missing Go tool leave exactly three optional checks
+# unresolved. Unrelated evidence must be unchanged.
+cp full.json "$catalog"
+mv bin/go bin/disabled
+NPM_EXIT=1
+check_reports 1 26 22 10
+jq -e '([.apps[] | select(.status=="unknown") | .id] | sort) == ["angular-cli","cod","codex-cli"]
+    and any(.apps[]; .id=="joplin" and (.copies|length)==3)' report.json >/dev/null ||
+    fail 'partial report after failed probes'
+for tool in npm flatpak rpm mountpoint; do
+    mv "bin/$tool" "disabled-$tool"
+done
+audit 1 --json
+expect '(.apps|length)==66 and all(.apps[] | select(.preferred.type=="npm" or .preferred.type=="flatpak");
+    .status=="unknown" and .unchecked!=[])'
 
 echo 'Audit checks passed'
