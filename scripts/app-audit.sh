@@ -15,6 +15,7 @@ command -v jq >/dev/null || fatal 'jq is required'
 unset CDPATH
 script_dir=$(dirname -- "$0") || fatal 'cannot locate script'
 cd -- "$script_dir/.." || fatal 'cannot locate project directory'
+source scripts/app-roots.sh || fatal 'cannot load manager paths'
 
 # Validate the same snapshot that the report will consume.
 catalog=$(jq -c . apps.json) || fatal 'cannot read apps.json'
@@ -163,9 +164,7 @@ confirmed_missing() {
 # Inspect only exact catalog packages, including the scope directory.
 collect_npm() {
     local root package dir bins bin
-    if ! root=$(NODE_OPTIONS= NODE_DISABLE_COMPILE_CACHE=1 npm root --global --offline --ignore-scripts \
-        --no-update-notifier --logs-max=0 --cache=/dev/null --logs-dir=/dev/null 2>/dev/null) ||
-        [[ $root != /* || $root == *[[:cntrl:]]* || ! -d $root || ! -x $root ]]; then
+    if ! root=$(npm_root); then
         echo '{"npm":null}'
         return
     fi

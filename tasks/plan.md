@@ -1,6 +1,6 @@
 # Fedora application installer implementation plan
 
-Flatpak and defaults replay ready for review · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
+npm complete, pipx pending · [Approved installer V1](../spec/SPEC-app-installer.md) · [Increment checklist](todo.md) · [Completed audit](audit-v1/plan.md) · [Handoff evidence](audit-v1/todo.md#task-10-verify-the-full-audit-offline)
 
 ## User flow
 

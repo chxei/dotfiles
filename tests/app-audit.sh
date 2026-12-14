@@ -10,7 +10,7 @@ fail() {
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 mkdir -p "$work/project/scripts" "$work/bin" "$work/home"
-cp scripts/validate-apps.jq scripts/app-audit.{sh,jq} "$work/project/scripts/"
+cp scripts/validate-apps.jq scripts/app-audit.{sh,jq} scripts/app-roots.sh "$work/project/scripts/"
 cp apps.json "$work/full.json"
 jq 'INDEX(.apps[]; .id) as $apps | {apps: [$apps.cod, $apps.krokiet]}' apps.json >"$work/local.json"
 for tool in bash jq dirname; do

@@ -29,6 +29,7 @@ command -v jq >/dev/null || fatal 'jq is required'
 unset CDPATH
 script_dir=$(dirname -- "$0") || fatal 'cannot locate script'
 cd -- "$script_dir/.." || fatal 'cannot locate project directory'
+source scripts/app-roots.sh || fatal 'cannot load manager paths'
 
 catalog=$(jq -c . apps.json) || fatal 'cannot read apps.json'
 printf '%s\n' "$catalog" | jq -se -f scripts/validate-apps.jq >/dev/null ||
@@ -69,14 +70,33 @@ audit() {
 download_tools=(curl sha256sum realpath mktemp rm rmdir)
 publish_tools=(chmod ln)
 dnf_tools=(dnf5 sudo python3 rpm)
+blockers='{}'
 decisions() {
     local apps=$1 mode=$2
     shift 2
     printf '%s\n' "$report" |
         jq -crs --argjson selected "$apps" --argjson apply "$mode" \
             --arg download_tools "${download_tools[*]}" --arg publish_tools "${publish_tools[*]}" \
-            --arg dnf_tools "${dnf_tools[*]}" \
+            --arg dnf_tools "${dnf_tools[*]}" --argjson blockers "$blockers" \
             -f scripts/app-installer.jq --args "$@"
+}
+
+# Reject redirected paths and require a writable parent for new directories.
+writable_directory() {
+    local dir=$1
+    [[ $dir == /* && $dir != *[[:cntrl:]]* && $(realpath -m -- "$dir") == "$dir" ]] || return 1
+    while [[ ! -e $dir ]]; do
+        [[ ! -L $dir ]] || return 1
+        dir=${dir%/*}
+        [[ $dir ]] || return 1
+    done
+    [[ -d $dir && -w $dir && -x $dir ]]
+}
+
+npm_destination() {
+    local root=$1 dir=$1/$2
+    [[ $root == /*/lib/node_modules && -w $root && ! -e $dir && ! -L $dir ]] &&
+        writable_directory "${dir%/*}" && writable_directory "${root%/lib/node_modules}/bin"
 }
 
 if (( ! apply )); then
@@ -85,6 +105,16 @@ if (( ! apply )); then
     for tool in flatpak cargo go npm pipx rpmkeys "${dnf_tools[@]}" "${download_tools[@]}" "${publish_tools[@]}"; do
         command -v "$tool" >/dev/null && available+=("$tool")
     done
+    npm_path=''
+    while IFS=$'\t' read -r id package; do
+        if [[ ! $npm_path ]]; then npm_path=$(npm_root) || npm_path=''; fi
+        if ! npm_destination "$npm_path" "$package"; then
+            blockers=$(jq -c --arg id "$id" '.[$id]="unsafe or unwritable npm prefix"' <<<"$blockers") ||
+                fatal 'cannot check npm prefix'
+        fi
+    done < <(jq -r --argjson selected "$selected" '
+        .apps[] | select(.status=="missing" and .preferred.type=="npm" and (.id | IN($selected[].id)))
+        | [.id,.preferred.package] | @tsv' <<<"$report")
     decisions "$selected" false "${available[@]}"
     case $? in
         0) exit 0 ;;
@@ -473,10 +503,92 @@ install_flatpak() {
     return 1
 }
 
+# Compare npm's published commands with the installed manifest. A string bin
+# uses the unscoped package basename, even for a scoped package.
+npm_manifest() {
+    jq -cseS --arg package "$1" '
+        select(length == 1) | .[0] | select(.name == $package)
+        | select(.version | test("\\A[0-9]+\\.[0-9]+\\.[0-9]+([-+][A-Za-z0-9.+-]+)?\\z"))
+        | {version, bin}
+        | if (.bin | type) == "string" then .bin = {($package | split("/") | last): .bin} end
+        | select(.bin | type == "object" and length > 0)
+        | .bin |= map_values(ltrimstr("./"))
+        | select(all(.bin | to_entries[];
+            (.key | test("\\A[A-Za-z0-9_][A-Za-z0-9_.+-]*\\z")) and
+            (.value | split("/") | length > 0 and all(.[]; . != "." and . != ".." and test("\\A[A-Za-z0-9_.+ -]+\\z")))))
+    '
+}
+
+verify_npm() {
+    local command path target
+    [[ $(npm_root) == "$root" && $(realpath -e -- "$prefix/bin") == "$prefix/bin" &&
+        -f $dir/package.json && ! -L $dir/package.json &&
+        $(npm_manifest "$package" <"$dir/package.json") == "$manifest" ]] || return 1
+    jq -e --argjson source "$source" --argjson manifest "$manifest" --arg dir "$dir" '
+        .copy.source == $source and ([$manifest.bin[] | $dir + "/" + .] - .copy.paths == [])
+    ' <<<"$evidence" >/dev/null || return 1
+    while IFS=$'\t' read -r command path; do
+        target=$dir/$path
+        [[ -f $target && -x $target && $(realpath -e -- "$target") == "$target" &&
+           $prefix/bin/$command -ef $target ]] || return 1
+    done <<<"$commands"
+}
+
+install_npm() {
+    local source=$1 root=$2 package prefix dir method metadata manifest commands command path version status=0
+    require_tools npm realpath || return 1
+    package=$(jq -r '.package' <<<"$source") || fatal 'invalid npm package'
+    prefix=${root%/lib/node_modules}
+    dir=$root/$package
+    method="npm install --global $package"
+    if [[ $(npm_root) != "$root" ]] || ! npm_destination "$root" "$package"; then
+        printf '%s · blocked · unsafe, changed or unwritable npm prefix %s\n' "$label" "$prefix"
+        return 1
+    fi
+    attempting=1
+    printf '  Attempt · %s · %s\n' "$method" "$prefix"
+    metadata=$(NODE_OPTIONS= npm view --global --json --ignore-scripts --no-update-notifier -- \
+        "$package" name version bin </dev/null) || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    if (( status )) || ! manifest=$(npm_manifest "$package" <<<"$metadata") ||
+        ! jq -e '.missing == true' <<<"$evidence" >/dev/null || [[ $(npm_root) != "$root" ]] ||
+        ! npm_destination "$root" "$package"; then
+        attempting=0
+        printf '%s · blocked · cannot confirm npm package or prefix · %s\n' "$label" "$observation"
+        return 1
+    fi
+    version=$(jq -er '.version' <<<"$manifest") || fatal 'invalid npm version'
+    commands=$(jq -er '.bin | to_entries[] | [.key,.value] | @tsv' <<<"$manifest") || fatal 'invalid npm commands'
+    while IFS=$'\t' read -r command path; do
+        if [[ -e $prefix/bin/$command || -L $prefix/bin/$command ]]; then
+            attempting=0
+            printf '%s · blocked · occupied launcher %s/bin/%s\n' "$label" "$prefix" "$command"
+            return 1
+        fi
+    done <<<"$commands"
+    check_catalog
+    (( ! cancelled )) || fatal 'cancelled'
+    NODE_OPTIONS= npm install --global --prefix "$prefix" --no-force --ignore-scripts --bin-links \
+        --no-audit --no-fund --no-update-notifier -- "$package@$version" </dev/null >&2 || status=$?
+    check_app
+    (( ! cancelled && status < 128 )) || fatal 'cancelled or interrupted'
+    attempting=0
+    if (( status == 0 )) && verify_npm; then
+        printf '%s · installed · %s · version %s\n' "$label" "$observation" "$version"
+        return 0
+    fi
+    printf '%s · review · %s exited %d · installation could not be verified · %s\n' \
+        "$label" "$method" "$status" "$observation"
+    return 1
+}
+
 apply_app() {
-    local methods source type result tried=0
+    local methods source type result npm_path tried=0
     methods=$(jq -c '.preferred, .fallbacks[]?' <<<"$app") || fatal 'invalid sources'
     while IFS= read -r source; do
+        type=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
+        if [[ $type == npm ]]; then npm_path=$(npm_root) || npm_path=''; fi
         check_app
         if ! jq -e '.missing == true' <<<"$evidence" >/dev/null; then
             if (( tried )); then
@@ -490,8 +602,8 @@ apply_app() {
             jq -e '.review | not' <<<"$evidence" >/dev/null
             return
         fi
-        type=$(jq -r '.type' <<<"$source") || fatal 'invalid method'
         case $type in
+            npm) install_npm "$source" "$npm_path"; result=$? ;;
             cargo) install_cargo "$source"; result=$? ;;
             dnf) install_dnf "$source"; result=$? ;;
             flatpak) install_flatpak "$source"; result=$? ;;

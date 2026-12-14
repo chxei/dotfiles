@@ -1,6 +1,6 @@
 # Fedora application installer checklist
 
-Flatpak and defaults replay ready for review · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
+npm complete, pipx pending · [Plan](plan.md) · [Approved specification](../spec/SPEC-app-installer.md) · [Audit handoff](audit-v1/todo.md#installer-handoff)
 
 Each task includes the [standard offline checks](plan.md#verification). The verification item names the additional case to exercise in `bash tests/app-installer.sh`. At each checkpoint, record the evidence and review the results before continuing. All transactions, privileges and HTTP responses below are simulated.
 
@@ -162,7 +162,7 @@ All three offline suites, syntax checks and whitespace checks passed. The fixtur
 ### Review after Tasks 11–12
 
 - [x] Compare each proposed change with the attempted source and the post-install evidence. Inspect the second run for zero install or download requests.
-- [ ] Review the Flatpak and defaults replay results with the user before starting npm and pipx.
+- [x] Review the Flatpak and defaults replay results with the user before starting npm and pipx.
 
 **Offline replay.** The full catalog contained 15 DNF, 12 system Flathub and two Cargo defaults. Rebuilding the handoff fixture reproduced the original preview exactly. The eight simulated installations matched the proposed IDs and source order. The real audit confirmed five RPMs from Updates (`goverlay`, `micro`, `qalculate`, `ShellCheck` and `zpaq`), AnyDesk and Metadata Cleaner from system Flathub and the Cargo crate `bottom` with its `btm` executable. The other 21 defaults were skipped.
 
@@ -170,10 +170,14 @@ The second apply skipped all 29 defaults, made zero installation or download req
 
 ## Task 13. Install scoped npm packages
 
-**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `tests/app-installer.sh`.
+**Dependencies** — 5. **Scope** — M. **Files** — `scripts/app-installer.sh`, `scripts/app-installer.jq`, `scripts/app-roots.sh`, `scripts/app-audit.sh`, `tests/app-audit.sh`, `tests/app-installer.sh`.
 
-- [ ] Use `npm install --global` with the full package name in the audited, user-writable prefix. Protect existing launchers. Check the exact installed manifest and declared commands.
-- [ ] **Verify** matching and misleading scopes, a changed or unwritable prefix, broken commands and unrelated launcher collisions. Require zero elevation and no transaction on rerun.
+- [x] Use `npm install --global` with the full package name in the audited, user-writable prefix. Protect existing launchers. Check the exact installed manifest and declared commands.
+- [x] **Verify** matching and misleading scopes, a changed or unwritable prefix, broken commands and unrelated launcher collisions. Require zero elevation and no transaction on rerun.
+
+The audit and installer share the offline npm root lookup. Preview flags a missing package in an unsafe or unwritable prefix. Apply checks the registry name, version and declared commands before attempting that exact version. It refuses existing launcher paths, disables forced replacement and lifecycle scripts, and requires the installed manifest, executable paths and exposed commands to agree. A package that depends on an install script may need review.
+
+All three offline suites, Bash syntax and whitespace checks passed. Simulated installs covered two scopes, a same-name package in a different scope, a prefix containing spaces, a moved or unwritable prefix, broken launchers, misleading manifests, collisions, interruption and a rerun. The workstation preview skipped Angular CLI and Codex CLI in `/usr/local/lib/node_modules`. That directory is not writable by the current user. No live registry lookup, install or elevation ran.
 
 ## Task 14. Install pipx distributions
 

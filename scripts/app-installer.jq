@@ -22,6 +22,7 @@ def proposal:
 
 def prerequisites:
   if .type == "dnf" then ($dnf_tools | split(" "))
+  elif .type == "npm" then ["npm","realpath"]
   elif .type == "download" then
     ($download_tools | split(" ")) +
       (if .format == "rpm" then ($dnf_tools | split(" ")) + ["rpmkeys"]
@@ -30,9 +31,9 @@ def prerequisites:
 
 def plan:
   (.preferred | prerequisites - $ARGS.positional) as $missing
-  | {proposed:true, review:($missing != []),
-     text:((if $missing == [] then "would install" else "blocked · missing \($missing | join(", "))" end)
-           + " · " + (.preferred | proposal)),
+  | (if $missing != [] then "missing \($missing | join(", "))" else $blockers[.id] end) as $reason
+  | {proposed:true, review:($reason != null),
+     text:((if $reason then "blocked · " + $reason else "would install" end) + " · " + (.preferred | proposal)),
      details:[.fallbacks[]? | "Conditional fallback · \(proposal)"]};
 
 def string_array:

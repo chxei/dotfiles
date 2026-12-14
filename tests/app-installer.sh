@@ -1366,4 +1366,137 @@ apply_check 0 '' --defaults
 [[ $(grep -c ' · skip · ' out) == 29 && $(grep -c '^[^ ]' out) == 29 ]] && no_attempts ||
     fail 'second apply requested transactions'
 [[ $(fixture_state) == "$before" ]] || fail 'rerun changed the installed inventory or project'
+
+# A user prefix with a space and two scopes providing different commands.
+mv bin/npm audit-npm
+ln -s "$(command -v mkdir)" bin/mkdir
+cat >bin/npm <<'SH'
+#!/bin/bash
+set -eu
+prefix="$HOME/npm prefix"
+mode=$(<"$HOME/npm-mode")
+echo "npm $*" >>"$HOME/calls"
+if [[ $* == 'root --global --offline --ignore-scripts --no-update-notifier --logs-max=0 --cache=/dev/null --logs-dir=/dev/null' ]]; then
+    if [[ -e $HOME/new-prefix ]]; then prefix="$HOME/other"; fi
+    echo "$prefix/lib/node_modules"
+    exit 0
+fi
+[[ ${NODE_OPTIONS:-} == '' ]] || exit 2
+case $1 in
+    view)
+        [[ $# == 10 && $* == "view --global --json --ignore-scripts --no-update-notifier -- $7 name version bin" ]] ||
+            { echo "$*" >>"$HOME/unsafe"; exit 2; }
+        package=$7 ;;
+    install)
+        [[ $# == 12 && $* == "install --global --prefix $prefix --no-force --ignore-scripts --bin-links --no-audit --no-fund --no-update-notifier -- "* &&
+            ${12} == *@1.2.3 ]] || { echo "$*" >>"$HOME/unsafe"; exit 2; }
+        package=${12%@1.2.3} ;;
+    *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
+esac
+case $package in
+    @angular/cli) command=ng ;;
+    @openai/codex) command=codex ;;
+    @demo/cli) command=sample ;;
+    *) echo "$*" >>"$HOME/unsafe"; exit 2 ;;
+esac
+dir="$prefix/lib/node_modules/$package"
+launcher=$prefix/bin/$command
+if [[ $1 == view ]]; then
+    case $mode in
+        different) package=@other/cli ;;
+        changed) : >"$HOME/new-prefix" ;;
+        appeared) echo occupied >"$launcher" ;;
+        string) printf '{"name":"%s","version":"1.2.3","bin":"bin/run.js"}\n' "$package"; exit 0 ;;
+        escape) command=../outside ;;
+        absent) exit 1 ;;
+    esac
+    printf '{"name":"%s","version":"1.2.3","bin":{"%s":"bin/run.js"}}\n' "$package" "$command"
+    exit 0
+fi
+[[ ! -e $launcher && ! -L $launcher && ! -e $dir && ! -L $dir ]] ||
+    { echo 'npm collision' >>"$HOME/unsafe"; exit 2; }
+case $mode in
+    wrong) package=@other/cli ;;
+    failed) exit 1 ;;
+    cancel) exit 130 ;;
+    empty) exit 0 ;;
+    moved) : >"$HOME/new-prefix" ;;
+    string) command=cli; launcher=$prefix/bin/cli ;;
+esac
+mkdir -p "$dir/bin"
+printf '{"name":"%s","version":"1.2.3","bin":{"%s":"./bin/run.js"}}\n' "$package" "$command" >"$dir/package.json"
+cp "$HOME/../bin/forbidden" "$dir/bin/run.js"
+case $mode in
+    mismatch) printf '{"name":"%s","version":"1.2.4","bin":{"%s":"bin/run.js"}}\n' "$package" "$command" >"$dir/package.json" ;;
+    broken) chmod -x "$dir/bin/run.js" ;;
+    missing) exit 0 ;;
+    unrelated) ln -s "$HOME/../bin/forbidden" "$launcher"; exit 0 ;;
+esac
+ln -s "$dir/bin/run.js" "$launcher"
+if [[ $mode == partial ]]; then exit 1; fi
+SH
+chmod +x bin/npm
+npm_prefix="$work/home/npm prefix"
+modules=$npm_prefix/lib/node_modules
+mkdir -p "$modules/@other/cli" "$npm_prefix/bin" home/other/lib/node_modules home/other/bin
+echo '{"name":"@other/cli","version":"1"}' >"$modules/@other/cli/package.json"
+echo normal >home/npm-mode
+jq '.apps |= map(select(.preferred.type=="npm"))' full.json >"$catalog"
+apply_check 0 '["angular-cli","codex-cli"]'
+[[ $(grep -c '^npm install ' home/calls) == 2 ]] &&
+    grep -q 'installed.*npm @angular/cli' out && grep -q 'installed.*npm @openai/codex' out &&
+    [[ $npm_prefix/bin/ng -ef $modules/@angular/cli/bin/run.js &&
+       $npm_prefix/bin/codex -ef $modules/@openai/codex/bin/run.js ]] || fail 'scoped npm commands'
+apply_check 0 '["angular-cli","codex-cli"]'
+! grep -Eq '^npm (view|install)' home/calls || fail 'npm rerun'
+
+cat >"$catalog" <<'JSON'
+{"apps":[{"id":"scoped","name":"Scoped","default":true,
+ "preferred":{"type":"npm","package":"@demo/cli"},
+ "fallbacks":[{"type":"cargo","package":"first"}],"alternatives":[]}]}
+JSON
+preview 0 '' --defaults
+grep -q 'would install · npm install --global @demo/cli' out &&
+    ! grep -Eq '^npm (view|install)' home/calls || fail 'npm preview'
+chmod a-w "$modules"
+trap 'chmod u+w "$modules"; rm -rf -- "$work"' EXIT
+preview 1 '' --defaults
+grep -q 'blocked.*npm prefix' out || fail 'unwritable npm preview'
+apply_check 1 '' --defaults
+! grep -Eq '^npm (view|install)|^cargo ' home/calls || fail 'unwritable npm prefix'
+chmod u+w "$modules"
+trap 'rm -rf -- "$work"' EXIT
+ln -s "$work/home/other" "$modules/@demo"
+apply_check 1 '' --defaults
+! grep -Eq '^npm (view|install)|^cargo ' home/calls || fail 'npm scope redirection'
+mv "$modules/@demo" saved-scope
+launcher="$npm_prefix/bin/sample"
+for mode in occupied dangling different escape changed appeared absent; do
+    echo "$mode" >home/npm-mode
+    case $mode in
+        occupied) echo occupied >"$launcher" ;;
+        dangling) ln -s missing "$launcher" ;;
+    esac
+    apply_check 1 '' --defaults
+    grep -q 'Scoped .*blocked' out && ! grep -Eq '^npm install|^cargo ' home/calls ||
+        fail "unsafe npm request: $mode"
+    case $mode in
+        occupied|appeared) [[ $(<"$launcher") == occupied ]] || fail 'changed launcher' ;;
+        dangling) [[ -L $launcher ]] || fail 'replaced dangling link' ;;
+    esac
+    if [[ -e $launcher || -L $launcher ]]; then mv "$launcher" "saved-$mode-launcher"; fi
+    if [[ -e home/new-prefix ]]; then mv home/new-prefix previous-prefix; fi
+done
+for mode in wrong mismatch broken missing unrelated failed empty moved partial cancel; do
+    echo "$mode" >home/npm-mode
+    if [[ $mode == cancel ]]; then apply_check 2 '' --defaults; else apply_check 1 '' --defaults; fi
+    grep -q 'Scoped .*review' out && [[ $(grep -c '^npm install ' home/calls) == 1 ]] &&
+        ! grep -q '^cargo ' home/calls || fail "npm confirmation: $mode"
+    if [[ -e $modules/@demo ]]; then mv "$modules/@demo" "saved-$mode-scope"; fi
+    if [[ -L $launcher ]]; then mv "$launcher" "saved-$mode-npm"; fi
+    if [[ -e home/new-prefix ]]; then mv home/new-prefix previous-prefix; fi
+done
+echo string >home/npm-mode
+apply_check 0 '' --defaults
+[[ $npm_prefix/bin/cli -ef $modules/@demo/cli/bin/run.js ]] || fail 'npm string bin'
 echo 'Installer checks passed'
